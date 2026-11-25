@@ -289,10 +289,9 @@ export default function LandingPage() {
         </section>
       </main>
 
-      {/* Footer */}
+    {/* Footer */}
       <footer className="border-t border-slate-200 py-8 px-6 text-center text-xs text-slate-500">
-        © {new Date().getFullYear()} GenteSync Enterprise. Todos os direitos
-        reservados.
+        © 2026 GenteSync Enterprise. Todos os direitos reservados.
       </footer>
     </div>
   );
