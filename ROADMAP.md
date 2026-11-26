@@ -98,9 +98,56 @@
 
 ---
 
+---
+
+## Sprint 6 — AI Core, Governança de Tokens & Privacidade (LGPD)
+
+**Objetivo:** Construir a infraestrutura segura de IA do GenteSync antes de expor agentes autônomos em produção, garantindo conformidade com a LGPD e controle de custos por tenant.
+
+### Entregas Técnicas
+- [ ] **AI Gateway Modular (`src/modules/ai/gateway.ts`):** Abstração agnóstica de provedor (Gemini / OpenAI / Anthropic) com fallback e logs estruturados
+- [ ] **Middleware de Anonimização (PII Masking):** Mascaramento automático de CPF, nomes e dados sensíveis de saúde antes do envio ao LLM, com reidratação segura no retorno
+- [ ] **Controle de Quota por Plano (Entitlements):** Limite mensal de execuções/tokens de IA por organização vinculado aos pacotes **G1**, **G2** e **G3**
+- [ ] **Trilha de Auditoria de IA (`audit_logs`):** Registro de toda decisão assistida por IA, modelo utilizado, custo estimado e aprovação humana (*Human-in-the-Loop*)
+
+### Critérios de Aceite
+- Nenhum CPF ou dado pessoal identificável trafega em texto puro para APIs externas de LLM.
+- Organizações que atingirem a franquia de IA do plano recebem aviso claro de upgrade sem interromper os fluxos determinísticos.
+
+---
+
+## Sprint 7 — Agentes de IA Operacionais (Saneamento & Auditoria DP)
+
+**Objetivo:** Embutir agentes especialistas nos fluxos de Coparticipação e Folha para detectar erros invisíveis a regras fixas e acelerar o mapeamento de layouts.
+
+### Entregas Técnicas
+- [ ] **Agente de Auto-Mapping & Extração (ETL + PDF/Excel):** Lê faturas despadronizadas ou PDFs de operadoras (Unimed, Hapvida, Bradesco) e sugere automaticamente o De-Para para os campos do TOTVS RM
+- [ ] **Agente Auditor de Anomalias Financeiras:** Analisa o lote antes do envio à `PFMOVTEMP` (Envelope), sinalizando desvios fora da curva (ex.: desconto muito acima da média histórica do colaborador, risco de salário líquido negativo, cobrança de dependente inativo)
+- [ ] **Resumo Executivo de Fechamento:** Gera parecer em linguagem natural explicando as divergências do lote e recomendando ações corretivas para aprovação do analista de DP
+
+### Critérios de Aceite
+- Redução de pelo menos 70% no tempo de conferência manual de divergências antes da integração com o RM Labore.
+- Nenhuma gravação no TOTVS RM é executada pela IA sem confirmação explícita do Operador/Admin.
+
+---
+
+## Sprint 8 — Copiloto Conversacional RM & Novos Agentes de RH
+
+**Objetivo:** Expandir o GenteSync para uma suíte completa de agentes autônomos e consulta inteligente em linguagem natural sobre o RH.
+
+### Entregas Técnicas
+- [ ] **Copiloto DP (Chat com Function Calling Seguro):** Permite ao gestor consultar indicadores em linguagem natural (ex.: *"Qual coligada teve maior sinistralidade nos últimos 3 meses?"*), respeitando estritamente RLS e RBAC da sessão
+- [ ] **Agente de Admissão Digital (Multimodal / OCR):** Extrai e valida dados de documentos admissionais (RG, CPF, comprovante de residência, certidões) e prepara o cadastro direto para o TOTVS RM (`PPESSOA` / `PFUNC`)
+- [ ] **Agente de Conferência de Folha:** Compara automaticamente a folha atual com a competência anterior, destacando variações de eventos, férias, horas extras e encargos
+- [ ] **Agente de Autoatendimento ao Colaborador (Plano G3 / Enterprise):** Canal opcional (Portal/WhatsApp) para esclarecer dúvidas de coparticipação e holerite sem sobrecarregar o DP
+
+### Critérios de Aceite
+- O Copiloto responde apenas com dados da organização autenticada e bloqueia consultas fora do escopo RBAC do usuário.
+
 ## Governança de Contribuição
 
 1. **Separação de Camadas:** Regras de negócio exclusivamente em `.ts` (`src/modules/` ou `src/lib/`); UI exclusivamente em `.tsx`.
 2. **JSDoc Obrigatório:** Todo arquivo criado ou alterado deve manter cabeçalho completo com versão, regra de negócio, correlações arquiteturais e changelog.
 3. **Tailwind CSS v4:** Utilizar apenas classes canônicas da v4 (sem sintaxes legadas da v3).
 4. **Build Gate:** Nenhum commit deve ser enviado à branch principal sem aprovação limpa em `npm run build`.
+
