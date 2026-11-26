@@ -1,27 +1,29 @@
 /**
  * =========================================================================================
  * ARQUIVO: src/app/api/dashboard/summary/route.ts
- * CAMADA:  API Route (Server-Side Aggregation)
+ * CAMADA:  API Route (HTTP Controller — Dashboard & Histórico)
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    25/11/2026
- * VERSÃO:  1.0.0
+ * VERSÃO:  1.1.0
+ * =========================================================================================
+ * REGRA DE NEGÓCIO:
+ * Autentica o usuário, resolve a organização ativa (multi-tenant), consulta os dados
+ * brutos no Supabase e delega a consolidação de KPIs e lotes ao módulo de domínio
+ * `src/modules/dashboard/summary.service.ts`.
+ *
+ * CHANGELOG:
+ * - [25/11/2026] v1.0.0: Criação inicial da rota de resumo do dashboard.
+ * - [25/11/2026] v1.1.0: Refatoração para delegar regras de agregação ao módulo `.ts`.
  * =========================================================================================
  */
 
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-
-interface StagingRow {
-  id: string;
-  batch_id: string | null;
-  competence: string | null;
-  status: string | null;
-  amount_cents: number | null;
-  history_synced: boolean | null;
-  envelope_synced: boolean | null;
-  created_at: string;
-}
+import {
+  buildDashboardSummary,
+  RawStagingRecord,
+} from "@/modules/dashboard/summary.service";
 
 export async function GET() {
   try {
@@ -48,9 +50,9 @@ export async function GET() {
       );
     }
 
-    const orgId = membership.organization_id;
+    const orgId = membership.organization_id as string;
 
-    // Verifica se já existe conexão TOTVS RM configurada
+    // Verifica se a conexão TOTVS RM já está cadastrada para a organização
     const { data: rmConn } = await supabase
       .from("rm_connections")
       .select("id, base_url")
@@ -58,7 +60,7 @@ export async function GET() {
       .limit(1)
       .maybeSingle();
 
-    // Busca registros do staging da organização
+    // Consulta registros brutos de staging da organização
     const { data: rows, error } = await supabase
       .from("unimed_staging")
       .select(
@@ -74,76 +76,12 @@ export async function GET() {
       );
     }
 
-    const records = (rows ?? []) as StagingRow[];
+    const summary = buildDashboardSummary(
+      (rows ?? []) as RawStagingRecord[],
+      Boolean(rmConn?.base_url)
+    );
 
-    let totalRecords = 0;
-    let totalAmountCents = 0;
-    let historySyncedCount = 0;
-    let envelopeSyncedCount = 0;
-    let pendingCount = 0;
-
-    const batchMap = new Map<
-      string,
-      {
-        batchId: string;
-        competence: string;
-        createdAt: string;
-        totalRecords: number;
-        totalAmountCents: number;
-        historySyncedCount: number;
-        envelopeSyncedCount: number;
-        pendingCount: number;
-      }
-    >();
-
-    for (const row of records) {
-      totalRecords += 1;
-      const cents = Number(row.amount_cents ?? 0);
-      totalAmountCents += cents;
-
-      const isHistory = Boolean(row.history_synced);
-      const isEnvelope = Boolean(row.envelope_synced);
-      const isPending = !isHistory && !isEnvelope;
-
-      if (isHistory) historySyncedCount += 1;
-      if (isEnvelope) envelopeSyncedCount += 1;
-      if (isPending) pendingCount += 1;
-
-      const key = row.batch_id ?? row.competence ?? "Lote Padrão";
-      const existing = batchMap.get(key);
-
-      if (!existing) {
-        batchMap.set(key, {
-          batchId: key,
-          competence: row.competence ?? "Não informada",
-          createdAt: row.created_at,
-          totalRecords: 1,
-          totalAmountCents: cents,
-          historySyncedCount: isHistory ? 1 : 0,
-          envelopeSyncedCount: isEnvelope ? 1 : 0,
-          pendingCount: isPending ? 1 : 0,
-        });
-      } else {
-        existing.totalRecords += 1;
-        existing.totalAmountCents += cents;
-        if (isHistory) existing.historySyncedCount += 1;
-        if (isEnvelope) existing.envelopeSyncedCount += 1;
-        if (isPending) existing.pendingCount += 1;
-      }
-    }
-
-    return NextResponse.json({
-      rmConfigured: Boolean(rmConn?.base_url),
-      kpis: {
-        totalRecords,
-        totalAmountCents,
-        historySyncedCount,
-        envelopeSyncedCount,
-        pendingCount,
-        totalBatches: batchMap.size,
-      },
-      batches: Array.from(batchMap.values()),
-    });
+    return NextResponse.json(summary);
   } catch (err) {
     const message = err instanceof Error ? err.message : "Erro interno.";
     return NextResponse.json({ error: message }, { status: 500 });
