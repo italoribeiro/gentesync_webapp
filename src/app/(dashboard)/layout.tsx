@@ -4,13 +4,16 @@
  * CAMADA:  Presentation / Shell Layout (Server Component + RBAC Guard)
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
- * DATA:    25/11/2026
- * VERSÃO:  1.3.0
+ * DATA:    26/11/2026
+ * VERSÃO:  1.4.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
- * Protege todas as rotas internas do Dashboard no servidor, resolve organização, papel
- * RBAC e status de assinatura (`subscription_status`), injetando essas permissões no
- * componente retrátil `DashboardSidebar`.
+ * Protege todas as rotas internas do Dashboard no servidor:
+ * - Redireciona para `/login` se não houver sessão autenticada.
+ * - Redireciona automaticamente para `/onboarding` se o usuário autenticado ainda não
+ *   possuir vínculo com nenhuma organização cadastrada.
+ * - Resolve papel RBAC e status de assinatura (`subscription_status`), injetando essas
+ *   permissões no componente retrátil `DashboardSidebar`.
  *
  * CHANGELOG:
  * - [24/11/2026] v1.0.0: Criação do layout multi-tenant com Sidebar dinâmica e RBAC.
@@ -18,6 +21,8 @@
  * - [25/11/2026] v1.2.0: Refatorado para usar o menu lateral retrátil `DashboardSidebar`.
  * - [25/11/2026] v1.3.0: Adicionado controle de assinatura (`isSubscriptionActive`) para
  *   exibição de cadeados e redirecionamento para `/billing` em contas inativas.
+ * - [26/11/2026] v1.4.0: Adicionado redirecionamento automático server-side para
+ *   `/onboarding` quando o usuário autenticado ainda não possui organização vinculada.
  * =========================================================================================
  */
 
@@ -48,17 +53,26 @@ async function AuthenticatedDashboardShell({
     .limit(1)
     .maybeSingle();
 
-  const role = membership?.role ?? "viewer";
+  // Garante que qualquer conta nova sem empresa cadastrada conclua o onboarding empresarial
+  if (!membership) {
+    redirect("/onboarding");
+  }
+
+  const orgData = Array.isArray(membership.organizations)
+    ? membership.organizations[0]
+    : membership.organizations;
+
+  if (!orgData) {
+    redirect("/onboarding");
+  }
+
+  const role = membership.role ?? "viewer";
   const roleMeta = getRoleMetadata(role);
   const canConfigureRm = hasPermission(role, "rm:configure");
   const canManageTeam = hasPermission(role, "team:manage");
 
-  const orgData = Array.isArray(membership?.organizations)
-    ? membership?.organizations[0]
-    : membership?.organizations;
-
-  const orgName = orgData?.name ?? "Minha Organização";
-  const isSubscriptionActive = orgData?.subscription_status === "active";
+  const orgName = orgData.name ?? "Minha Organização";
+  const isSubscriptionActive = orgData.subscription_status === "active";
 
   return (
     <div className="min-h-screen flex bg-slate-50 text-slate-900">
