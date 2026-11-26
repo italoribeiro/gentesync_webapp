@@ -1,14 +1,31 @@
 /**
  * =========================================================================================
  * ARQUIVO: src/app/api/settings/team/route.ts
- * CAMADA:  API Route (Gestão de Equipe & RBAC)
+ * CAMADA:  API Route (Gestão de Equipe & Cadastro Direto RBAC)
  * PRODUTO: GenteSync Enterprise SaaS
+ * AUTOR:   GenteSync Engineering
+ * DATA:    25/11/2026
+ * VERSÃO:  2.0.0
+ * =========================================================================================
+ * REGRA DE NEGÓCIO:
+ * - GET: Lista membros vinculados à organização ativa.
+ * - POST: Cria diretamente o login do colaborador (Operador DP, Visualizador ou Admin)
+ *   com e-mail pré-confirmado via Admin API e vincula à organização (ou atualiza papel se
+ *   já existir), registrando a ação em `audit_logs`.
+ * - DELETE: Remove o vínculo do colaborador (protegendo o `owner` e o próprio usuário).
+ *
+ * CHANGELOG:
+ * - [25/11/2026] v1.0.0: Criação das rotas de gestão de equipe via RPC.
+ * - [25/11/2026] v2.0.0: Adicionado cadastro direto pelo Master (Spec 2) e auditoria.
  * =========================================================================================
  */
 
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { hasPermission } from "@/lib/rbac";
+import { recordAuditLog } from "@/lib/audit-log";
+import { validateDirectMemberInput } from "@/modules/team/team.domain";
 
 async function resolveAdminContext() {
   const supabase = await createClient();
@@ -73,30 +90,61 @@ export async function POST(request: NextRequest) {
   }
 
   const body = await request.json();
-  const email = String(body?.email ?? "").trim();
-  const role = String(body?.role ?? "operator").trim();
+  const validation = validateDirectMemberInput(body);
 
-  if (!email) {
-    return NextResponse.json(
-      { error: "Informe o e-mail do usuário." },
-      { status: 400 }
-    );
+  if (!validation.ok) {
+    return NextResponse.json({ error: validation.error }, { status: 400 });
   }
 
-  const { error } = await ctx.supabase.rpc(
-    "add_organization_member_by_email",
-    {
-      p_org_id: ctx.orgId,
-      p_email: email,
-      p_role: role,
+  const { fullName, email, password, role } = validation.data;
+
+  try {
+    const adminSupabase = createAdminClient();
+
+    // Tenta criar o usuário diretamente já confirmado (sem depender de SMTP)
+    const { error: createError } = await adminSupabase.auth.admin.createUser({
+      email,
+      password,
+      email_confirm: true,
+      user_metadata: { full_name: fullName },
+    });
+
+    // Se o e-mail já existir no Auth, segue para vincular à organização via RPC
+    if (
+      createError &&
+      !createError.message.toLowerCase().includes("already been registered")
+    ) {
+      return NextResponse.json({ error: createError.message }, { status: 400 });
     }
-  );
 
-  if (error) {
-    return NextResponse.json({ error: error.message }, { status: 400 });
+    // Vincula o usuário à organização com o perfil RBAC escolhido
+    const { error: rpcError } = await ctx.supabase.rpc(
+      "add_organization_member_by_email",
+      {
+        p_org_id: ctx.orgId,
+        p_email: email,
+        p_role: role,
+      }
+    );
+
+    if (rpcError) {
+      return NextResponse.json({ error: rpcError.message }, { status: 400 });
+    }
+
+    await recordAuditLog({
+      organizationId: ctx.orgId,
+      userId: ctx.userId,
+      module: "team",
+      action: "CREATE_OR_LINK_MEMBER",
+      metadata: { targetEmail: email, role },
+    });
+
+    return NextResponse.json({ ok: true });
+  } catch (err) {
+    const message =
+      err instanceof Error ? err.message : "Erro ao cadastrar colaborador.";
+    return NextResponse.json({ error: message }, { status: 500 });
   }
-
-  return NextResponse.json({ ok: true });
 }
 
 export async function DELETE(request: NextRequest) {
@@ -123,6 +171,14 @@ export async function DELETE(request: NextRequest) {
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 400 });
   }
+
+  await recordAuditLog({
+    organizationId: ctx.orgId,
+    userId: ctx.userId,
+    module: "team",
+    action: "REMOVE_MEMBER",
+    metadata: { targetUserId },
+  });
 
   return NextResponse.json({ ok: true });
 }

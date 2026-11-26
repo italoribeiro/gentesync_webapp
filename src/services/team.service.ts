@@ -3,6 +3,18 @@
  * ARQUIVO: src/services/team.service.ts
  * CAMADA:  Frontend Service (Gestão de Equipe)
  * PRODUTO: GenteSync Enterprise SaaS
+ * AUTOR:   GenteSync Engineering
+ * DATA:    25/11/2026
+ * VERSÃO:  2.0.0
+ * =========================================================================================
+ * REGRA DE NEGÓCIO:
+ * Encapsula as chamadas HTTP para listagem, cadastro direto e remoção de membros da
+ * organização.
+ *
+ * CHANGELOG:
+ * - [25/11/2026] v1.0.0: Criação inicial do serviço de equipe.
+ * - [25/11/2026] v2.0.0: Adicionado envio de nome completo e senha inicial para cadastro
+ *   direto pelo Master.
  * =========================================================================================
  */
 
@@ -25,14 +37,19 @@ export async function fetchTeamMembers(): Promise<TeamListResponse> {
   return data as TeamListResponse;
 }
 
-export async function addTeamMember(email: string, role: string): Promise<void> {
+export async function createDirectTeamMember(payload: {
+  fullName: string;
+  email: string;
+  password: string;
+  role: string;
+}): Promise<void> {
   const res = await fetch("/api/settings/team", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email, role }),
+    body: JSON.stringify(payload),
   });
   const data = await res.json();
-  if (!res.ok) throw new Error(data.error || "Erro ao vincular usuário.");
+  if (!res.ok) throw new Error(data.error || "Erro ao cadastrar colaborador.");
 }
 
 export async function removeTeamMember(userId: string): Promise<void> {
