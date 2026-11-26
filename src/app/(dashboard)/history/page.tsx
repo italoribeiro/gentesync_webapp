@@ -120,7 +120,7 @@ export default function HistoryPage() {
                         <div className="font-semibold text-slate-900">
                           {batch.competence}
                         </div>
-                        <div className="text-xs text-slate-400 font-mono truncate max-w-[200px]">
+                        <div className="text-xs text-slate-400 font-mono truncate max-w-50">
                           {batch.batchId}
                         </div>
                       </td>

@@ -5,16 +5,19 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    25/11/2026
- * VERSÃO:  1.2.0
+ * VERSÃO:  1.3.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
- * Protege todas as rotas internas do Dashboard no servidor, resolve organização/RBAC e
- * injeta as permissões no componente retrátil `DashboardSidebar`.
+ * Protege todas as rotas internas do Dashboard no servidor, resolve organização, papel
+ * RBAC e status de assinatura (`subscription_status`), injetando essas permissões no
+ * componente retrátil `DashboardSidebar`.
  *
  * CHANGELOG:
  * - [24/11/2026] v1.0.0: Criação do layout multi-tenant com Sidebar dinâmica e RBAC.
  * - [24/11/2026] v1.1.0: Adicionado boundary <Suspense> para Next.js 16.
  * - [25/11/2026] v1.2.0: Refatorado para usar o menu lateral retrátil `DashboardSidebar`.
+ * - [25/11/2026] v1.3.0: Adicionado controle de assinatura (`isSubscriptionActive`) para
+ *   exibição de cadeados e redirecionamento para `/billing` em contas inativas.
  * =========================================================================================
  */
 
@@ -53,7 +56,9 @@ async function AuthenticatedDashboardShell({
   const orgData = Array.isArray(membership?.organizations)
     ? membership?.organizations[0]
     : membership?.organizations;
+
   const orgName = orgData?.name ?? "Minha Organização";
+  const isSubscriptionActive = orgData?.subscription_status === "active";
 
   return (
     <div className="min-h-screen flex bg-slate-50 text-slate-900">
@@ -63,6 +68,7 @@ async function AuthenticatedDashboardShell({
         roleLabel={roleMeta.label}
         canConfigureRm={canConfigureRm}
         canManageTeam={canManageTeam}
+        isSubscriptionActive={isSubscriptionActive}
       />
       <main className="flex-1 overflow-y-auto p-6 md:p-8">{children}</main>
     </div>
