@@ -1,19 +1,23 @@
 /**
  * =========================================================================================
  * ARQUIVO: src/app/page.tsx
- * CAMADA:  Presentation / Public Landing Page (SEO & Conversão B2B)
+ * CAMADA:  Presentation / Public Landing Page (SEO Avançado & Conversão B2B)
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
- * DATA:    24/11/2026
- * VERSÃO:  1.0.0
+ * DATA:    25/11/2026
+ * VERSÃO:  2.0.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
- * Porta de entrada pública do GenteSync voltada a Gestores de RH e Departamento Pessoal
- * que utilizam TOTVS RM. Renderizada no servidor (SSR/Static) com Metadata API, OpenGraph
- * e JSON-LD (SoftwareApplication) para máxima indexação orgânica.
+ * Vitrine pública do GenteSync voltada a Gestores de RH e Departamento Pessoal que operam
+ * TOTVS RM e RM Labore. Apresenta a plataforma como um ecossistema modular de agentes,
+ * destaca o módulo de Coparticipação Unimed e incorpora Dados Estruturados (JSON-LD) de
+ * Organização, SoftwareApplication e FAQPage para máxima indexação orgânica no Google.
  *
  * CHANGELOG:
- * - [24/11/2026] v1.0.0: Criação da Landing Page com engenharia de SEO e CTAs para /login.
+ * - [24/11/2026] v1.0.0: Criação da Landing Page inicial.
+ * - [24/11/2026] v1.1.0: Remoção de new Date() para compatibilidade com Next.js 16.
+ * - [25/11/2026] v2.0.0: Engenharia de SEO avançada (JSON-LD multi-schema, seção de
+ *   arquitetura modular para futuros agentes, FAQ estruturado para RM Labore e HTML semântico).
  * =========================================================================================
  */
 
@@ -21,9 +25,11 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import {
   ArrowRight,
+  Blocks,
   CheckCircle2,
   FileSpreadsheet,
   HeartPulse,
+  HelpCircle,
   Lock,
   RotateCcw,
   ShieldCheck,
@@ -32,54 +38,83 @@ import {
 } from "lucide-react";
 
 export const metadata: Metadata = {
-  title: "GenteSync | Automação de Coparticipação Unimed para TOTVS RM",
+  title: "Automação de RH e Coparticipação Unimed para TOTVS RM (RM Labore)",
   description:
-    "Elimine horas de planilhas manuais no Departamento Pessoal. Audite faturas Unimed, consolide valores via Map-Reduce e integre direto no Histórico e Envelope do TOTVS RM com segurança.",
-  keywords: [
-    "coparticipação unimed totvs rm",
-    "automação departamento pessoal",
-    "integração unimed rm labore",
-    "lançamento coparticipação folha de pagamento",
-    "software rh totvs rm",
-    "gentesync",
-  ],
-  robots: {
-    index: true,
-    follow: true,
-  },
-  openGraph: {
-    title: "GenteSync | Agentes Inteligentes para RH & TOTVS RM",
-    description:
-      "Importe, saneie e integre faturas de coparticipação Unimed direto no TOTVS RM em minutos — com auditoria automática e botão de pânico.",
-    type: "website",
-    locale: "pt_BR",
-    siteName: "GenteSync",
+    "Automatize o Departamento Pessoal no TOTVS RM e RM Labore. Audite faturas Unimed, consolide verbas via Map-Reduce e integre no Histórico de Saúde e Envelope (PFMOVTEMP) com segurança.",
+  alternates: {
+    canonical: "/",
   },
 };
 
-const jsonLdSchema = {
-  "@context": "https://schema.org",
-  "@type": "SoftwareApplication",
-  name: "GenteSync",
-  applicationCategory: "BusinessApplication",
-  operatingSystem: "Web",
-  description:
-    "Plataforma SaaS de agentes inteligentes para automação de rotinas de RH e integração nativa com TOTVS RM, incluindo saneamento e lançamento de coparticipação Unimed.",
-  offers: {
-    "@type": "Offer",
-    price: "0",
-    priceCurrency: "BRL",
-    description: "Teste gratuito de 14 dias para equipes de RH e DP.",
+const FAQ_ITEMS = [
+  {
+    question: "O GenteSync precisa instalar algum executável no servidor do TOTVS RM?",
+    answer:
+      "Não. O GenteSync opera 100% em nuvem e se comunica de forma segura com o seu TOTVS RM (RM Labore) utilizando as APIs REST nativas do ERP, sem exigir instalação de agentes locais.",
   },
+  {
+    question: "Como funciona a proteção contra lançamentos duplicados ou folha fechada?",
+    answer:
+      "Antes de gravar na tabela de movimento temporário (PFMOVTEMP) ou no Histórico de Assistência à Saúde, o motor consolida os valores por chapa e verba via Map-Reduce, aplica upsert silencioso e conta com botão de estorno em um clique.",
+  },
+  {
+    question: "O GenteSync serve apenas para Coparticipação Unimed?",
+    answer:
+      "Não. A Coparticipação Unimed é o primeiro módulo operacional da plataforma. O GenteSync foi arquitetado como um ecossistema modular para receber novos agentes de RH e DP integrados ao TOTVS RM.",
+  },
+  {
+    question: "Como as credenciais do meu TOTVS RM ficam protegidas?",
+    answer:
+      "Todas as senhas de integração são criptografadas no servidor com padrão AES-256-GCM antes da persistência, com isolamento multi-tenant via Row Level Security (RLS) e controle de permissões RBAC por perfil.",
+  },
+];
+
+const jsonLdGraph = {
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Organization",
+      name: "GenteSync",
+      url: "https://gentesync.vercel.app",
+      description:
+        "Plataforma SaaS modular de agentes inteligentes para automação de rotinas de RH e Departamento Pessoal integradas ao TOTVS RM.",
+    },
+    {
+      "@type": "SoftwareApplication",
+      name: "GenteSync",
+      applicationCategory: "BusinessApplication",
+      operatingSystem: "Web",
+      url: "https://gentesync.vercel.app",
+      description:
+        "Automação de rotinas de Departamento Pessoal para TOTVS RM e RM Labore, incluindo auditoria, saneamento e integração de coparticipação Unimed.",
+      offers: {
+        "@type": "Offer",
+        price: "0",
+        priceCurrency: "BRL",
+        description: "Teste gratuito para equipes de RH e Departamento Pessoal.",
+      },
+    },
+    {
+      "@type": "FAQPage",
+      mainEntity: FAQ_ITEMS.map((item) => ({
+        "@type": "Question",
+        name: item.question,
+        acceptedAnswer: {
+          "@type": "Answer",
+          text: item.answer,
+        },
+      })),
+    },
+  ],
 };
 
 export default function LandingPage() {
   return (
     <div className="min-h-screen bg-white text-slate-900 flex flex-col">
-      {/* Structured Data (JSON-LD) para Google Rich Results */}
+      {/* Dados Estruturados JSON-LD (Organization + SoftwareApplication + FAQPage) */}
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLdSchema) }}
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLdGraph) }}
       />
 
       {/* Navbar */}
@@ -94,15 +129,21 @@ export default function LandingPage() {
             </span>
           </Link>
 
-          <nav className="hidden md:flex items-center gap-8 text-sm font-medium text-slate-600">
-            <a href="#beneficios" className="hover:text-slate-900 transition">
-              Recursos
+          <nav
+            aria-label="Navegação principal"
+            className="hidden md:flex items-center gap-8 text-sm font-medium text-slate-600"
+          >
+            <a href="#modulos" className="hover:text-slate-900 transition">
+              Módulos
             </a>
             <a href="#como-funciona" className="hover:text-slate-900 transition">
               Como Funciona
             </a>
             <a href="#seguranca" className="hover:text-slate-900 transition">
               Segurança
+            </a>
+            <a href="#faq" className="hover:text-slate-900 transition">
+              Dúvidas
             </a>
           </nav>
 
@@ -129,20 +170,20 @@ export default function LandingPage() {
         <section className="relative overflow-hidden bg-gradient-to-b from-slate-50 to-white pt-20 pb-24 px-6">
           <div className="max-w-4xl mx-auto text-center">
             <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-blue-50 border border-blue-200 text-blue-700 text-xs font-semibold mb-6">
-              <HeartPulse className="h-3.5 w-3.5" />
-              Agente Coparticipação Unimed + TOTVS RM
+              <Blocks className="h-3.5 w-3.5" />
+              Plataforma Modular de Automação para TOTVS RM &amp; RM Labore
             </div>
 
             <h1 className="text-4xl md:text-6xl font-extrabold tracking-tight text-slate-900 leading-tight">
-              Feche a coparticipação Unimed no{" "}
-              <span className="text-blue-600">TOTVS RM</span> em minutos, não em
-              dias.
+              Automatize o Departamento Pessoal no{" "}
+              <span className="text-blue-600">TOTVS RM</span> sem planilhas manuais.
             </h1>
 
             <p className="mt-6 text-lg text-slate-600 max-w-2xl mx-auto leading-relaxed">
-              Chega de cruzar planilhas manualmente, errar verbas de dependentes ou
-              lançar cobranças para demitidos. O GenteSync audita sua fatura,
-              consolida os valores e integra direto no Histórico e Envelope do RM.
+              Do saneamento da fatura de <strong>coparticipação Unimed</strong> ao
+              lançamento consolidado no <strong>RM Labore</strong>. Audite
+              beneficiários, elimine erros de folha e ganhe horas em cada fechamento
+              mensal.
             </p>
 
             <div className="mt-10 flex flex-col sm:flex-row items-center justify-center gap-4">
@@ -150,7 +191,7 @@ export default function LandingPage() {
                 href="/login"
                 className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-7 py-3.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-base font-semibold transition shadow-sm"
               >
-                Testar Gratuitamente
+                Criar Conta Gratuita
                 <ArrowRight className="h-5 w-5" />
               </Link>
               <a
@@ -164,30 +205,30 @@ export default function LandingPage() {
             <div className="mt-10 flex flex-wrap items-center justify-center gap-6 text-xs font-medium text-slate-500">
               <span className="inline-flex items-center gap-1.5">
                 <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-                Sem instalar nada no servidor
+                Integração nativa via API REST do TOTVS RM
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-                Integração via API REST nativa do RM
+                Arquitetura modular para novos agentes de RH
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-                Controle de acesso RBAC por perfil
+                Controle de acesso RBAC e trilha de auditoria
               </span>
             </div>
           </div>
         </section>
 
-        {/* Benefícios / Engenharia do Produto */}
-        <section id="beneficios" className="py-20 px-6 border-t border-slate-100">
+        {/* Módulos & Engenharia do Produto */}
+        <section id="modulos" className="py-20 px-6 border-t border-slate-100">
           <div className="max-w-6xl mx-auto">
             <div className="text-center max-w-2xl mx-auto mb-14">
               <h2 className="text-3xl font-bold text-slate-900">
-                Feito para a rotina real do Departamento Pessoal
+                Engenharia feita para a rotina real do RM Labore
               </h2>
               <p className="mt-3 text-slate-600 text-sm md:text-base">
-                Cada etapa foi desenhada para blindar o fechamento da folha contra
-                erros humanos, duplicidades e passivos trabalhistas.
+                Comece eliminando o maior gargalo do fechamento — a Coparticipação
+                Unimed — sobre uma plataforma pronta para expandir novos módulos de RH.
               </p>
             </div>
 
@@ -195,18 +236,47 @@ export default function LandingPage() {
               <FeatureCard
                 icon={FileSpreadsheet}
                 title="Data Quality Automático"
-                description="Valida CPF (módulo 11), datas de sinistro e valores negativos no instante do upload da planilha Excel da Unimed."
+                description="Valida CPF (módulo 11), datas de sinistro e valores inconsistentes no instante do upload da planilha Excel da operadora."
               />
               <FeatureCard
                 icon={Zap}
-                title="Raio-X e Auditoria no RM"
-                description="Cruza cada beneficiário direto na base do TOTVS RM, separando automaticamente Ativos, Férias, Afastados e Demitidos."
+                title="Raio-X Direto no TOTVS RM"
+                description="Cruza cada beneficiário na base do RM Labore, separando automaticamente Ativos, Férias, Afastados e Demitidos antes da folha."
               />
               <FeatureCard
                 icon={RotateCcw}
-                title="Upsert Silencioso e Botão de Pânico"
-                description="Consolida exames por chapa/verba antes do envio, evita chave duplicada e permite estornar lançamentos no RM em 1 clique."
+                title="Consolidação e Botão de Pânico"
+                description="Agrupa eventos por chapa e verba via Map-Reduce, evita duplicidade no PFMOVTEMP e permite estornar lançamentos em 1 clique."
               />
+            </div>
+
+            {/* Destaque de Ecossistema Modular */}
+            <div className="mt-10 rounded-2xl border border-blue-100 bg-blue-50/50 p-6 md:p-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+              <div className="flex items-start gap-4">
+                <div className="h-11 w-11 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0">
+                  <HeartPulse className="h-5 w-5" />
+                </div>
+                <div>
+                  <div className="text-xs font-bold uppercase tracking-wider text-blue-700">
+                    Ecossistema Modular GenteSync
+                  </div>
+                  <h3 className="text-lg font-bold text-slate-900 mt-1">
+                    Coparticipação Unimed hoje, novos agentes de RH amanhã
+                  </h3>
+                  <p className="text-sm text-slate-600 mt-1 max-w-2xl">
+                    Uma única conexão segura com o seu TOTVS RM e uma única gestão de
+                    equipe RBAC para plugar novos módulos de automação de benefícios,
+                    auditoria de ponto e conferência de folha.
+                  </p>
+                </div>
+              </div>
+              <Link
+                href="/login"
+                className="shrink-0 inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold transition"
+              >
+                Acessar Plataforma
+                <ArrowRight className="h-4 w-4" />
+              </Link>
             </div>
           </div>
         </section>
@@ -219,7 +289,7 @@ export default function LandingPage() {
           <div className="max-w-5xl mx-auto">
             <div className="text-center mb-14">
               <h2 className="text-3xl font-bold text-slate-900">
-                Do Excel ao Contracheque em 3 passos
+                Do Excel ao Contracheque no TOTVS RM em 3 passos
               </h2>
             </div>
 
@@ -228,7 +298,7 @@ export default function LandingPage() {
                 {
                   step: "01",
                   title: "Conecte seu TOTVS RM",
-                  desc: "No Wizard guiado, cadastre a URL e as credenciais de integração do seu RM e valide a conexão em segundos.",
+                  desc: "No Wizard guiado, cadastre a URL e as credenciais de integração do seu RM e valide a comunicação em segundos.",
                 },
                 {
                   step: "02",
@@ -238,10 +308,10 @@ export default function LandingPage() {
                 {
                   step: "03",
                   title: "Sincronize Histórico e Folha",
-                  desc: "Envie os lotes consolidados para o Histórico de Assistência à Saúde e para o Envelope de Pagamento com disjuntor de período fechado.",
+                  desc: "Envie os lotes consolidados para o Histórico de Assistência à Saúde e para o Envelope de Pagamento com segurança total.",
                 },
               ].map((item) => (
-                <div
+                <article
                   key={item.step}
                   className="bg-white rounded-2xl p-6 border border-slate-200 shadow-2xs"
                 >
@@ -254,7 +324,7 @@ export default function LandingPage() {
                   <p className="text-sm text-slate-600 leading-relaxed">
                     {item.desc}
                   </p>
-                </div>
+                </article>
               ))}
             </div>
           </div>
@@ -269,12 +339,13 @@ export default function LandingPage() {
                 Arquitetura Multi-Tenant Segura
               </div>
               <h2 className="text-2xl md:text-3xl font-bold">
-                Suas credenciais do RM protegidas com criptografia AES-256-GCM
+                Credenciais do RM protegidas com criptografia AES-256-GCM
               </h2>
               <p className="text-sm text-slate-300 leading-relaxed">
-                Isolamento total por organização (Row Level Security), senhas nunca
-                expostas no navegador e permissões granulares por perfil (Owner,
-                Admin, Operador DP e Visualizador).
+                Isolamento total por empresa (Row Level Security), senhas nunca
+                expostas no navegador, bloqueio de rotas administrativas no servidor e
+                permissões granulares por perfil (Proprietário, Admin, Operador DP e
+                Visualizador).
               </p>
             </div>
 
@@ -287,11 +358,42 @@ export default function LandingPage() {
             </Link>
           </div>
         </section>
+
+        {/* FAQ Estruturado para SEO */}
+        <section id="faq" className="py-20 px-6 bg-slate-50 border-t border-slate-200">
+          <div className="max-w-4xl mx-auto">
+            <div className="text-center mb-12">
+              <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 uppercase tracking-wider mb-2">
+                <HelpCircle className="h-4 w-4" />
+                Perguntas Frequentes
+              </div>
+              <h2 className="text-3xl font-bold text-slate-900">
+                Dúvidas sobre a integração com TOTVS RM
+              </h2>
+            </div>
+
+            <div className="space-y-4">
+              {FAQ_ITEMS.map((item) => (
+                <article
+                  key={item.question}
+                  className="bg-white rounded-2xl border border-slate-200 p-6"
+                >
+                  <h3 className="text-base font-bold text-slate-900">
+                    {item.question}
+                  </h3>
+                  <p className="text-sm text-slate-600 mt-2 leading-relaxed">
+                    {item.answer}
+                  </p>
+                </article>
+              ))}
+            </div>
+          </div>
+        </section>
       </main>
 
-    {/* Footer */}
+      {/* Footer */}
       <footer className="border-t border-slate-200 py-8 px-6 text-center text-xs text-slate-500">
-        © 2026 GenteSync Enterprise. Todos os direitos reservados.
+        © 2026 GenteSync Enterprise. Plataforma de Automação de RH para TOTVS RM. Todos os direitos reservados.
       </footer>
     </div>
   );
@@ -310,12 +412,12 @@ function FeatureCard({
   description: string;
 }) {
   return (
-    <div className="bg-white rounded-2xl border border-slate-200 p-6 hover:border-blue-300 transition">
+    <article className="bg-white rounded-2xl border border-slate-200 p-6 hover:border-blue-300 transition">
       <div className="h-10 w-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center mb-4">
         <Icon className="h-5 w-5" />
       </div>
       <h3 className="text-base font-bold text-slate-900 mb-2">{title}</h3>
       <p className="text-sm text-slate-600 leading-relaxed">{description}</p>
-    </div>
+    </article>
   );
 }
