@@ -103,8 +103,19 @@ export async function POST(request: NextRequest) {
       valorTotalValido: report.valorTotalValido,
       rejeicoes: report.rejeicoes.slice(0, 100),
     });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "Erro interno no upload.";
+  } catch (error: unknown) {
+    let message = "Erro interno no upload.";
+
+    if (error instanceof Error) {
+      message = error.message;
+    } else if (typeof error === "object" && error !== null && "message" in error) {
+      const pgErr = error as { message?: string; details?: string; hint?: string; code?: string };
+      message = [pgErr.code, pgErr.message, pgErr.details, pgErr.hint]
+        .filter(Boolean)
+        .join(" | ");
+    }
+
+    console.error("[GenteSync][UnimedUpload] Falha no upload:", error);
     return NextResponse.json(
       { status: "ERRO", mensagem: message },
       { status: 500 }

@@ -5,16 +5,18 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    25/11/2026
- * VERSÃO:  1.1.0
+ * VERSÃO:  2.0.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
- * Autentica o usuário, resolve a organização ativa (multi-tenant), consulta os dados
- * brutos no Supabase e delega a consolidação de KPIs e lotes ao módulo de domínio
- * `src/modules/dashboard/summary.service.ts`.
+ * Autentica o usuário, resolve a organização ativa (multi-tenant), consulta as colunas
+ * reais de `public.unimed_staging` ordenadas por `data_importacao` e delega a agregação
+ * ao módulo de domínio `src/modules/dashboard/summary.service.ts`.
  *
  * CHANGELOG:
  * - [25/11/2026] v1.0.0: Criação inicial da rota de resumo do dashboard.
  * - [25/11/2026] v1.1.0: Refatoração para delegar regras de agregação ao módulo `.ts`.
+ * - [25/11/2026] v2.0.0: Consulta alinhada ao schema real (`num_contrato`, `data_importacao`,
+ *   `coparticipacao_valor`, `status_integracao`).
  * =========================================================================================
  */
 
@@ -22,7 +24,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import {
   buildDashboardSummary,
-  RawStagingRecord,
+  RawUnimedStagingRecord,
 } from "@/modules/dashboard/summary.service";
 
 export async function GET() {
@@ -60,14 +62,14 @@ export async function GET() {
       .limit(1)
       .maybeSingle();
 
-    // Consulta registros brutos de staging da organização
+    // Consulta as colunas reais de staging da organização
     const { data: rows, error } = await supabase
       .from("unimed_staging")
       .select(
-        "id, batch_id, competence, status, amount_cents, history_synced, envelope_synced, created_at"
+        "id, num_contrato, data_importacao, coparticipacao_valor, status_integracao"
       )
       .eq("organization_id", orgId)
-      .order("created_at", { ascending: false });
+      .order("data_importacao", { ascending: false });
 
     if (error) {
       return NextResponse.json(
@@ -77,7 +79,7 @@ export async function GET() {
     }
 
     const summary = buildDashboardSummary(
-      (rows ?? []) as RawStagingRecord[],
+      (rows ?? []) as RawUnimedStagingRecord[],
       Boolean(rmConn?.base_url)
     );
 

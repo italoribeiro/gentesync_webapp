@@ -5,31 +5,31 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    25/11/2026
- * VERSÃO:  1.0.0
+ * VERSÃO:  2.0.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
- * Consolida os indicadores operacionais e financeiros da organização a partir dos
- * registros de staging do módulo Unimed:
- * - Soma total de registros tratados e montante financeiro exato em centavos.
- * - Contabiliza separadamente registros gravados no Histórico de Saúde, no Envelope de
- *   Pagamento (PFMOVTEMP) e registros ainda pendentes de integração.
- * - Agrupa os registros por lote (`batch_id` ou `competence`) para exibição no Histórico.
+ * Consolida os indicadores operacionais e financeiros da organização diretamente sobre o
+ * schema real da tabela `public.unimed_staging`:
+ * - Converte `coparticipacao_valor` (numeric) para centavos inteiros para soma exata.
+ * - Classifica o ciclo de vida pelo campo `status_integracao`:
+ *     - `< 3`: Pendente de integração no RM (aguardando auditoria ou envio).
+ *     - `>= 3`: Integrado no Histórico de Assistência à Saúde do TOTVS RM.
+ *     - `>= 4`: Integrado no Envelope de Pagamento (PFMOVTEMP / Folha).
+ * - Agrupa os registros por `num_contrato` (lote/fatura) para exibição no Histórico.
  *
  * CHANGELOG:
- * - [25/11/2026] v1.0.0: Extração da regra de agregação de KPIs e lotes para módulo `.ts`
- *   dedicado, desacoplando a lógica de negócio da camada de API Route.
+ * - [25/11/2026] v1.0.0: Criação inicial do módulo de agregação do Dashboard.
+ * - [25/11/2026] v2.0.0: Alinhamento com o schema real em português de `unimed_staging`
+ *   (`num_contrato`, `data_importacao`, `coparticipacao_valor`, `status_integracao`).
  * =========================================================================================
  */
 
-export interface RawStagingRecord {
-  id: string;
-  batch_id: string | null;
-  competence: string | null;
-  status: string | null;
-  amount_cents: number | null;
-  history_synced: boolean | null;
-  envelope_synced: boolean | null;
-  created_at: string;
+export interface RawUnimedStagingRecord {
+  id: number;
+  num_contrato: string;
+  data_importacao: string;
+  coparticipacao_valor: number | string;
+  status_integracao: number;
 }
 
 export interface AggregatedBatch {
@@ -57,10 +57,11 @@ export interface DashboardSummaryResult {
 }
 
 /**
- * Processa os registros brutos de staging e retorna KPIs consolidados e lotes agrupados.
+ * Processa os registros brutos da tabela `unimed_staging` e retorna KPIs consolidados
+ * e lotes agrupados por número de contrato/fatura.
  */
 export function buildDashboardSummary(
-  records: RawStagingRecord[],
+  records: RawUnimedStagingRecord[],
   rmConfigured: boolean
 ): DashboardSummaryResult {
   let totalRecords = 0;
@@ -74,27 +75,30 @@ export function buildDashboardSummary(
   for (const row of records) {
     totalRecords += 1;
 
-    // Garante soma segura em centavos inteiros para evitar imprecisão de ponto flutuante
-    const cents = Math.round(Number(row.amount_cents ?? 0));
+    // Conversão segura de valor decimal (numeric) para centavos inteiros
+    const numericValue = Number(row.coparticipacao_valor ?? 0);
+    const cents = Number.isFinite(numericValue)
+      ? Math.round(numericValue * 100)
+      : 0;
     totalAmountCents += cents;
 
-    const isHistory = Boolean(row.history_synced);
-    const isEnvelope = Boolean(row.envelope_synced);
+    const status = Number(row.status_integracao ?? 1);
+    const isHistory = status >= 3;
+    const isEnvelope = status >= 4;
     const isPending = !isHistory && !isEnvelope;
 
     if (isHistory) historySyncedCount += 1;
     if (isEnvelope) envelopeSyncedCount += 1;
     if (isPending) pendingCount += 1;
 
-    // Chave de agrupamento prioriza batch_id; fallback para competência ou lote padrão
-    const batchKey = row.batch_id || row.competence || "Lote Padrão";
-    const existing = batchMap.get(batchKey);
+    const contractKey = row.num_contrato || "Contrato sem identificação";
+    const existing = batchMap.get(contractKey);
 
     if (!existing) {
-      batchMap.set(batchKey, {
-        batchId: batchKey,
-        competence: row.competence ?? "Não informada",
-        createdAt: row.created_at,
+      batchMap.set(contractKey, {
+        batchId: contractKey,
+        competence: `Contrato ${contractKey}`,
+        createdAt: row.data_importacao,
         totalRecords: 1,
         totalAmountCents: cents,
         historySyncedCount: isHistory ? 1 : 0,
