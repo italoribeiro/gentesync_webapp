@@ -3,9 +3,35 @@
  * ARQUIVO: src/services/dashboard.service.ts
  * CAMADA:  Frontend Service (Dashboard & Histórico)
  * PRODUTO: GenteSync Enterprise SaaS
+ * AUTOR:   GenteSync Engineering
+ * DATA:    26/11/2026
+ * VERSÃO:  1.2.0
+ * =========================================================================================
+ * REGRA DE NEGÓCIO:
+ * Encapsula a comunicação HTTP com `/api/dashboard/summary` para consumo de KPIs,
+ * lotes agrupados por contrato, status da conexão TOTVS RM e a matriz de Entitlements
+ * (assinatura ativa + permissões RBAC), além de fornecer formatação monetária BRL.
+ *
+ * CORRELAÇÕES ARQUITETURAIS:
+ * - Depende de:
+ *     - `src/modules/billing/entitlements.ts` (tipo `OrganizationEntitlements`)
+ *     - `src/app/api/dashboard/summary/route.ts` (endpoint HTTP `GET /api/dashboard/summary`)
+ * - Consumido por:
+ *     - `src/app/(dashboard)/dashboard/page.tsx` (renderização de KPIs e bloqueio de botões/cards)
+ *     - `src/app/(dashboard)/history/page.tsx` (listagem de lotes e formatação de valores)
+ *
+ * CHANGELOG:
+ * - [25/11/2026] v1.0.0: Criação inicial do serviço de consulta do Dashboard e Histórico.
+ * - [26/11/2026] v1.1.0: Adicionado campo `entitlements` na interface `DashboardSummaryResponse`.
+ * - [26/11/2026] v1.2.0: Adicionada seção de correlações arquiteturais e comentários completos.
  * =========================================================================================
  */
 
+import type { OrganizationEntitlements } from "@/modules/billing/entitlements";
+
+/**
+ * Representa um lote/contrato consolidado para exibição no Histórico de Cargas.
+ */
 export interface DashboardBatchItem {
   batchId: string;
   competence: string;
@@ -17,8 +43,12 @@ export interface DashboardBatchItem {
   pendingCount: number;
 }
 
+/**
+ * Contrato completo retornado pelo endpoint `GET /api/dashboard/summary`.
+ */
 export interface DashboardSummaryResponse {
   rmConfigured: boolean;
+  entitlements: OrganizationEntitlements;
   kpis: {
     totalRecords: number;
     totalAmountCents: number;
@@ -30,6 +60,9 @@ export interface DashboardSummaryResponse {
   batches: DashboardBatchItem[];
 }
 
+/**
+ * Consulta o resumo consolidado do Dashboard, lotes de staging e Entitlements do usuário.
+ */
 export async function fetchDashboardSummary(): Promise<DashboardSummaryResponse> {
   const response = await fetch("/api/dashboard/summary", {
     method: "GET",
@@ -45,6 +78,9 @@ export async function fetchDashboardSummary(): Promise<DashboardSummaryResponse>
   return payload as DashboardSummaryResponse;
 }
 
+/**
+ * Converte um valor inteiro em centavos para moeda brasileira formatada (BRL).
+ */
 export function formatCurrencyFromCents(cents: number): string {
   return (cents / 100).toLocaleString("pt-BR", {
     style: "currency",

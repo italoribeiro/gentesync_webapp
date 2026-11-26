@@ -3,8 +3,27 @@
 /**
  * =========================================================================================
  * ARQUIVO: src/app/(dashboard)/dashboard/page.tsx
- * CAMADA:  Presentation / Dashboard Inicial
+ * CAMADA:  Presentation / Dashboard Inicial (Visão Geral)
  * PRODUTO: GenteSync Enterprise SaaS
+ * AUTOR:   GenteSync Engineering
+ * DATA:    26/11/2026
+ * VERSÃO:  2.0.0
+ * =========================================================================================
+ * REGRA DE NEGÓCIO:
+ * Exibe os KPIs consolidados da organização (registros tratados, valor financeiro,
+ * histórico de saúde, integrados na folha e pendentes) e aplica o motor central de
+ * Entitlements (`subscription_status` + RBAC) sobre todos os controles de ação:
+ * - Assinatura inativa: oculta botões operacionais/administrativos, exibe banner de
+ *   ativação de plano e redireciona os cards de navegação rápida para `/billing` com
+ *   ícone de cadeado.
+ * - Assinatura ativa + perfil `viewer`: oculta o botão de "Nova Carga Unimed" e o alerta
+ *   de configuração do RM, mantendo apenas leitura de KPIs e acesso de consulta.
+ * - Assinatura ativa + `owner`/`admin`/`operator`: libera as ações conforme permissão RBAC.
+ *
+ * CHANGELOG:
+ * - [25/11/2026] v1.0.0: Criação da tela inicial de Dashboard com KPIs e atalhos rápidos.
+ * - [26/11/2026] v2.0.0: Integração com a matriz `entitlements` para bloqueio inteligente
+ *   de botões, banners e cards em contas inativas e perfis somente leitura (`viewer`).
  * =========================================================================================
  */
 
@@ -15,10 +34,12 @@ import {
   ArrowRight,
   CheckCircle2,
   Clock,
+  CreditCard,
   Database,
   FileSpreadsheet,
   HeartPulse,
   History,
+  Lock,
   Settings,
 } from "lucide-react";
 import {
@@ -27,11 +48,17 @@ import {
   formatCurrencyFromCents,
 } from "@/services/dashboard.service";
 
+/**
+ * Componente principal da página inicial do Dashboard (`/dashboard`).
+ */
 export default function DashboardHomePage() {
   const [data, setData] = useState<DashboardSummaryResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  /**
+   * Carrega o resumo consolidado de KPIs, status RM e Entitlements ao montar a página.
+   */
   useEffect(() => {
     fetchDashboardSummary()
       .then((res) => setData(res))
@@ -64,11 +91,12 @@ export default function DashboardHomePage() {
     );
   }
 
-  const { kpis, rmConfigured } = data;
+  const { kpis, rmConfigured, entitlements } = data;
+  const isLocked = !entitlements.isSubscriptionActive;
 
   return (
     <div className="space-y-8 max-w-6xl">
-      {/* Cabeçalho */}
+      {/* Cabeçalho com CTA condicionado aos Entitlements */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Visão Geral</h1>
@@ -77,17 +105,53 @@ export default function DashboardHomePage() {
           </p>
         </div>
 
-        <Link
-          href="/agents/unimed-copart"
-          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition shadow-xs"
-        >
-          <HeartPulse className="h-4 w-4" />
-          Nova Carga Unimed
-        </Link>
+        {isLocked ? (
+          <Link
+            href="/billing"
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold transition shadow-xs"
+          >
+            <CreditCard className="h-4 w-4" />
+            Ativar Assinatura
+          </Link>
+        ) : (
+          entitlements.canOperateAgents && (
+            <Link
+              href="/agents/unimed-copart"
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition shadow-xs"
+            >
+              <HeartPulse className="h-4 w-4" />
+              Nova Carga Unimed
+            </Link>
+          )
+        )}
       </div>
 
-      {/* Alerta caso RM ainda não esteja configurado */}
-      {!rmConfigured && (
+      {/* Banner de Assinatura Inativa (prioridade máxima sobre alertas operacionais) */}
+      {isLocked && (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <Lock className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
+            <div>
+              <p className="text-sm font-semibold text-amber-900">
+                Conta aguardando ativação de assinatura
+              </p>
+              <p className="text-xs text-amber-800 mt-0.5">
+                Os módulos operacionais, integrações com o TOTVS RM e a gestão de equipe estão bloqueados até a ativação do plano.
+              </p>
+            </div>
+          </div>
+          <Link
+            href="/billing"
+            className="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold transition"
+          >
+            Ativar Plano
+            <ArrowRight className="h-3.5 w-3.5" />
+          </Link>
+        </div>
+      )}
+
+      {/* Alerta de Conexão TOTVS RM pendente (exibido apenas se conta ativa + permissão admin) */}
+      {!isLocked && !rmConfigured && entitlements.canConfigureRm && (
         <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-start gap-3">
             <Settings className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
@@ -165,11 +229,15 @@ export default function DashboardHomePage() {
         </div>
       </div>
 
-      {/* Cards de Navegação Rápida */}
+      {/* Cards de Navegação Rápida (protegidos por Entitlements) */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <Link
-          href="/history"
-          className="group bg-white rounded-2xl border border-slate-200 p-6 hover:border-blue-400 hover:shadow-sm transition flex items-center justify-between"
+          href={entitlements.canAccessHistory ? "/history" : "/billing"}
+          className={`group bg-white rounded-2xl border p-6 transition flex items-center justify-between ${
+            entitlements.canAccessHistory
+              ? "border-slate-200 hover:border-blue-400 hover:shadow-sm"
+              : "border-slate-200/80 opacity-80 hover:border-amber-300"
+          }`}
         >
           <div className="flex items-start gap-4">
             <div className="h-11 w-11 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center shrink-0">
@@ -180,16 +248,26 @@ export default function DashboardHomePage() {
                 Histórico de Cargas e Integrações
               </h2>
               <p className="text-xs text-slate-500 mt-1">
-                {kpis.totalBatches} lote(s) processado(s). Consulte tudo que já foi carregado e integrado no RM.
+                {entitlements.canAccessHistory
+                  ? `${kpis.totalBatches} lote(s) processado(s). Consulte tudo que já foi carregado e integrado no RM.`
+                  : "Ative sua assinatura para consultar o histórico completo de lotes e integrações."}
               </p>
             </div>
           </div>
-          <ArrowRight className="h-5 w-5 text-slate-400 group-hover:text-blue-600 group-hover:translate-x-0.5 transition shrink-0" />
+          {entitlements.canAccessHistory ? (
+            <ArrowRight className="h-5 w-5 text-slate-400 group-hover:text-blue-600 group-hover:translate-x-0.5 transition shrink-0" />
+          ) : (
+            <Lock className="h-5 w-5 text-amber-500 shrink-0" />
+          )}
         </Link>
 
         <Link
-          href="/agents/unimed-copart"
-          className="group bg-white rounded-2xl border border-slate-200 p-6 hover:border-emerald-400 hover:shadow-sm transition flex items-center justify-between"
+          href={entitlements.canAccessAgents ? "/agents/unimed-copart" : "/billing"}
+          className={`group bg-white rounded-2xl border p-6 transition flex items-center justify-between ${
+            entitlements.canAccessAgents
+              ? "border-slate-200 hover:border-emerald-400 hover:shadow-sm"
+              : "border-slate-200/80 opacity-80 hover:border-amber-300"
+          }`}
         >
           <div className="flex items-start gap-4">
             <div className="h-11 w-11 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
@@ -200,11 +278,17 @@ export default function DashboardHomePage() {
                 Agente Coparticipação Unimed
               </h2>
               <p className="text-xs text-slate-500 mt-1">
-                Importar nova planilha Excel, auditar beneficiários no RM e sincronizar com a folha.
+                {entitlements.canAccessAgents
+                  ? "Importar nova planilha Excel, auditar beneficiários no RM e sincronizar com a folha."
+                  : "Ative sua assinatura para importar faturas, auditar no RM e enviar à folha."}
               </p>
             </div>
           </div>
-          <ArrowRight className="h-5 w-5 text-slate-400 group-hover:text-emerald-600 group-hover:translate-x-0.5 transition shrink-0" />
+          {entitlements.canAccessAgents ? (
+            <ArrowRight className="h-5 w-5 text-slate-400 group-hover:text-emerald-600 group-hover:translate-x-0.5 transition shrink-0" />
+          ) : (
+            <Lock className="h-5 w-5 text-amber-500 shrink-0" />
+          )}
         </Link>
       </div>
     </div>
