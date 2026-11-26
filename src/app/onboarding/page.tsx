@@ -6,19 +6,24 @@
  * CAMADA:  Presentation / Onboarding Empresarial & Qualificação de Lead B2B
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
- * DATA:    25/11/2026
- * VERSÃO:  1.0.0
+ * DATA:    26/11/2026
+ * VERSÃO:  1.1.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
- * Coleta os dados cadastrais obrigatórios da empresa, contatos corporativos, redes sociais,
- * dados do Administrador da Conta (com validação matemática de CPF) e qualificação de lead
- * (coligadas, operadoras de saúde e faixa de funcionários).
- * - Consulta automática de CNPJ na BrasilAPI para preenchimento de razão social e endereço.
- * - Consulta secundária de CEP na BrasilAPI caso o CNPJ não retorne endereço completo.
- * - Ao concluir, cria a organização com status `inactive` e direciona para `/dashboard`.
+ * Coleta os dados cadastrais obrigatórios da empresa (incluindo Site), aplica máscaras
+ * em tempo real em todos os campos numéricos (CNPJ, CEP, CPF, WhatsApp e Telefones),
+ * consulta automaticamente CNPJ/CEP na BrasilAPI e envia para criação com status `inactive`.
+ *
+ * CORRELAÇÕES ARQUITETURAIS:
+ * - Depende de:
+ *     - `src/modules/onboarding/validators.ts` (máscaras, validadores de tipo e catálogos)
+ *     - `src/modules/onboarding/lookup.service.ts` (consultas BrasilAPI)
+ *     - `src/app/api/onboarding/register/route.ts` (persistência segura no servidor)
  *
  * CHANGELOG:
  * - [25/11/2026] v1.0.0: Criação do formulário completo de onboarding empresarial (Spec 1).
+ * - [26/11/2026] v1.1.0: Site tornado obrigatório, máscaras numéricas em tempo real e
+ *   validações por tipo antes do envio.
  * =========================================================================================
  */
 
@@ -35,12 +40,23 @@ import {
 } from "lucide-react";
 import {
   EMPLOYEE_RANGES,
+  formatCep,
+  formatCnpj,
+  formatCpf,
+  formatPhone,
   HEALTH_OPERATORS,
+  isValidCep,
   isValidCnpj,
   isValidCpf,
+  isValidEmail,
+  isValidPhone,
+  isValidWebsiteUrl,
 } from "@/modules/onboarding/validators";
 import { lookupCep, lookupCnpj } from "@/modules/onboarding/lookup.service";
 
+/**
+ * Página de Onboarding Empresarial (`/onboarding`).
+ */
 export default function OnboardingPage() {
   const router = useRouter();
 
@@ -87,7 +103,7 @@ export default function OnboardingPage() {
   const [lookupFeedback, setLookupFeedback] = useState<string | null>(null);
 
   /**
-   * Busca dados da empresa na BrasilAPI via CNPJ e auto-preenche os campos.
+   * Busca dados da empresa na BrasilAPI via CNPJ e auto-preenche os campos já mascarados.
    */
   async function handleSearchCnpj() {
     setError(null);
@@ -102,7 +118,7 @@ export default function OnboardingPage() {
     try {
       const data = await lookupCnpj(cnpj);
       if (data.nomeFantasia) setName(data.nomeFantasia);
-      if (data.cep) setCep(data.cep);
+      if (data.cep) setCep(formatCep(data.cep));
       if (data.logradouro) setLogradouro(data.logradouro);
       if (data.numero) setNumero(data.numero);
       if (data.bairro) setBairro(data.bairro);
@@ -110,7 +126,7 @@ export default function OnboardingPage() {
       if (data.cidade) setCidade(data.cidade);
       if (data.uf) setUf(data.uf);
       if (data.telefone && !telefoneComercial) {
-        setTelefoneComercial(data.telefone);
+        setTelefoneComercial(formatPhone(data.telefone));
       }
       if (data.email && !emailCorporativo) {
         setEmailCorporativo(data.email);
@@ -131,6 +147,11 @@ export default function OnboardingPage() {
    */
   async function handleSearchCep() {
     setError(null);
+    if (!isValidCep(cep)) {
+      setError("CEP inválido. Informe 8 dígitos numéricos.");
+      return;
+    }
+
     setLoadingCep(true);
     try {
       const data = await lookupCep(cep);
@@ -155,7 +176,7 @@ export default function OnboardingPage() {
   }
 
   /**
-   * Valida CPF/CNPJ no cliente e envia o cadastro completo para o backend.
+   * Valida todos os campos por tipo no cliente e envia o cadastro completo para o backend.
    */
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -165,12 +186,38 @@ export default function OnboardingPage() {
       setError("Informe um CNPJ válido.");
       return;
     }
-
+    if (!isValidCep(cep)) {
+      setError("Informe um CEP válido com 8 dígitos.");
+      return;
+    }
+    if (!isValidPhone(whatsapp)) {
+      setError("WhatsApp da empresa inválido. Informe DDD + número.");
+      return;
+    }
+    if (!isValidPhone(telefoneComercial)) {
+      setError("Telefone comercial inválido. Informe DDD + número.");
+      return;
+    }
+    if (!isValidEmail(emailCorporativo)) {
+      setError("E-mail corporativo inválido.");
+      return;
+    }
+    if (!isValidWebsiteUrl(site)) {
+      setError("Informe um Site válido para a empresa (ex: https://empresa.com.br).");
+      return;
+    }
     if (!isValidCpf(adminCpf)) {
       setError("CPF do Administrador inválido. Verifique os dígitos.");
       return;
     }
-
+    if (!isValidEmail(adminEmail)) {
+      setError("E-mail do Administrador inválido.");
+      return;
+    }
+    if (adminTelefone && !isValidPhone(adminTelefone)) {
+      setError("Telefone do contato administrativo inválido.");
+      return;
+    }
     if (operadoras.length === 0) {
       setError("Selecione ao menos uma operadora de saúde.");
       return;
@@ -273,9 +320,10 @@ export default function OnboardingPage() {
                 <div className="flex gap-2">
                   <input
                     type="text"
+                    inputMode="numeric"
                     required
                     value={cnpj}
-                    onChange={(e) => setCnpj(e.target.value)}
+                    onChange={(e) => setCnpj(formatCnpj(e.target.value))}
                     placeholder="00.000.000/0001-00"
                     className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                   />
@@ -319,9 +367,10 @@ export default function OnboardingPage() {
                 <div className="flex gap-2">
                   <input
                     type="text"
+                    inputMode="numeric"
                     required
                     value={cep}
-                    onChange={(e) => setCep(e.target.value)}
+                    onChange={(e) => setCep(formatCep(e.target.value))}
                     placeholder="00000-000"
                     className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                   />
@@ -429,10 +478,11 @@ export default function OnboardingPage() {
                   WhatsApp da Empresa *
                 </label>
                 <input
-                  type="text"
+                  type="tel"
+                  inputMode="numeric"
                   required
                   value={whatsapp}
-                  onChange={(e) => setWhatsapp(e.target.value)}
+                  onChange={(e) => setWhatsapp(formatPhone(e.target.value))}
                   placeholder="(85) 99999-9999"
                   className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
@@ -443,10 +493,13 @@ export default function OnboardingPage() {
                   Telefone Comercial *
                 </label>
                 <input
-                  type="text"
+                  type="tel"
+                  inputMode="numeric"
                   required
                   value={telefoneComercial}
-                  onChange={(e) => setTelefoneComercial(e.target.value)}
+                  onChange={(e) =>
+                    setTelefoneComercial(formatPhone(e.target.value))
+                  }
                   placeholder="(85) 3333-3333"
                   className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
@@ -467,18 +520,19 @@ export default function OnboardingPage() {
               </div>
             </div>
 
-            {/* Redes Sociais (Opcionais) */}
+            {/* Site (Obrigatório) & Redes Sociais (Opcionais) */}
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">
-                  Site (opcional)
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Site *
                 </label>
                 <input
-                  type="text"
+                  type="url"
+                  required
                   value={site}
                   onChange={(e) => setSite(e.target.value)}
                   placeholder="https://empresa.com.br"
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
               </div>
               <div>
@@ -547,9 +601,10 @@ export default function OnboardingPage() {
                 </label>
                 <input
                   type="text"
+                  inputMode="numeric"
                   required
                   value={adminCpf}
-                  onChange={(e) => setAdminCpf(e.target.value)}
+                  onChange={(e) => setAdminCpf(formatCpf(e.target.value))}
                   placeholder="000.000.000-00"
                   className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
@@ -575,9 +630,12 @@ export default function OnboardingPage() {
                   Telefone do Contato
                 </label>
                 <input
-                  type="text"
+                  type="tel"
+                  inputMode="numeric"
                   value={adminTelefone}
-                  onChange={(e) => setAdminTelefone(e.target.value)}
+                  onChange={(e) =>
+                    setAdminTelefone(formatPhone(e.target.value))
+                  }
                   placeholder="(85) 99999-9999"
                   className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
                 />
