@@ -1,4 +1,5 @@
 # GenteSync Enterprise SaaS
+> 📋 **Acompanhamento detalhado de Sprints:** consulte o arquivo [ROADMAP.md](./ROADMAP.md) ou a aba **Projects** deste repositório.
 
 > **Plataforma modular de agentes inteligentes para automação de rotinas de RH e Departamento Pessoal integradas ao TOTVS RM (RM Labore).**
 
