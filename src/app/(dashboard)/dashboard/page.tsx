@@ -92,7 +92,7 @@ export default function DashboardHomePage() {
   }
 
   const { kpis, rmConfigured, entitlements } = data;
-  const isLocked = !entitlements.isSubscriptionActive;
+  const isLocked = entitlements.isModuleLocked;
 
   return (
     <div className="space-y-8 max-w-6xl">
@@ -133,10 +133,10 @@ export default function DashboardHomePage() {
             <Lock className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
             <div>
               <p className="text-sm font-semibold text-amber-900">
-                Conta aguardando ativação de assinatura
+                Módulo de Coparticipação bloqueado
               </p>
               <p className="text-xs text-amber-800 mt-0.5">
-                Os módulos operacionais, integrações com o TOTVS RM e a gestão de equipe estão bloqueados até a ativação do plano.
+                A carga gratuita já foi utilizada ou a assinatura não está em vigor. Dashboard, Histórico e Conexão RM seguem disponíveis em leitura; assine um plano para operar novas cargas.
               </p>
             </div>
           </div>

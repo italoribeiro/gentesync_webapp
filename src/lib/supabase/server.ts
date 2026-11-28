@@ -11,11 +11,13 @@
  *
  * CHANGELOG:
  * - [24/11/2026] v1.0.0: Criação inicial do cliente SSR e resolvedor de organização ativa.
+ * - [28/11/2026] v1.0.1: `await io()` em `createClient` (leitura de hora na checagem de sessão).
  * =========================================================================================
  */
 
 import { createServerClient } from "@supabase/ssr";
 import { SupabaseClient, User } from "@supabase/supabase-js";
+import { io } from "next/cache";
 import { cookies } from "next/headers";
 
 /**
@@ -35,6 +37,10 @@ export interface ActiveOrgContext {
  */
 export async function createClient(): Promise<SupabaseClient> {
   const cookieStore = await cookies();
+
+  // Cache Components: a verificação de sessão (getUser) compara a validade do token com
+  // `Date.now()`. Sinalizar I/O aqui mantém essa leitura fora de qualquer prerender.
+  await io();
 
   return createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,

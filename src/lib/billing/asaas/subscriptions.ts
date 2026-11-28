@@ -1,0 +1,98 @@
+/**
+ * =========================================================================================
+ * ARQUIVO: src/lib/billing/asaas/subscriptions.ts
+ * CAMADA:  Core / Infrastructure (Assinaturas e Cobranças do Asaas)
+ * PRODUTO: GenteSync Enterprise SaaS
+ * AUTOR:   GenteSync Engineering
+ * DATA:    28/11/2026
+ * VERSÃO:  1.0.0
+ * =========================================================================================
+ * REGRA DE NEGÓCIO:
+ * Cria a assinatura mensal do módulo e consulta as cobranças geradas por ela.
+ * - `billingType: UNDEFINED`: o pagador escolhe Pix, boleto ou cartão na fatura hospedada do
+ *   Asaas (sem dados de cartão trafegando pelo GenteSync).
+ * - A criação da assinatura NÃO confirma pagamento; a confirmação vem pelo webhook.
+ *
+ * CORRELAÇÕES ARQUITETURAIS:
+ * - Depende de: `client.ts`, `src/modules/billing/asaas-mapping.ts`
+ * - Consumido por: `src/lib/billing/checkout.ts`
+ *
+ * CHANGELOG:
+ * - [28/11/2026] v1.0.0: Criação (assinatura mensal e listagem de cobranças).
+ * =========================================================================================
+ */
+
+import { asaasRequest, type AsaasCallContext } from "./client";
+
+export interface AsaasSubscription {
+  id: string;
+  status?: string;
+  value?: number;
+  nextDueDate?: string;
+}
+
+export interface AsaasPayment {
+  id: string;
+  status?: string;
+  value?: number;
+  dueDate?: string;
+  invoiceUrl?: string;
+}
+
+interface AsaasList<T> {
+  data: T[];
+}
+
+/**
+ * Dados para criar a assinatura.
+ */
+export interface CreateSubscriptionInput {
+  customerId: string;
+  valueInReais: number;
+  /** Vencimento da primeira cobrança (AAAA-MM-DD). */
+  nextDueDate: string;
+  description: string;
+  externalReference: string;
+}
+
+/**
+ * Cria a assinatura mensal no Asaas.
+ */
+export async function createAsaasSubscription(
+  ctx: AsaasCallContext,
+  input: CreateSubscriptionInput
+) {
+  return asaasRequest<AsaasSubscription>(ctx, {
+    operation: "subscription.create",
+    method: "POST",
+    path: "/subscriptions",
+    body: {
+      customer: input.customerId,
+      billingType: "UNDEFINED",
+      cycle: "MONTHLY",
+      value: input.valueInReais,
+      nextDueDate: input.nextDueDate,
+      description: input.description,
+      externalReference: input.externalReference,
+    },
+  });
+}
+
+/**
+ * Lista as cobranças de uma assinatura (a primeira é gerada na criação).
+ *
+ * @param status Filtro opcional, ex.: `PENDING`
+ */
+export async function listAsaasSubscriptionPayments(
+  ctx: AsaasCallContext,
+  subscriptionId: string,
+  status?: string
+) {
+  const query = status ? `?status=${encodeURIComponent(status)}` : "";
+
+  return asaasRequest<AsaasList<AsaasPayment>>(ctx, {
+    operation: "subscription.payments.list",
+    method: "GET",
+    path: `/subscriptions/${encodeURIComponent(subscriptionId)}/payments${query}`,
+  });
+}

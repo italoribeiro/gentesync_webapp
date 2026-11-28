@@ -5,15 +5,15 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    26/11/2026
- * VERSÃO:  1.4.0
+ * VERSÃO:  1.5.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Protege todas as rotas internas do Dashboard no servidor:
  * - Redireciona para `/login` se não houver sessão autenticada.
  * - Redireciona automaticamente para `/onboarding` se o usuário autenticado ainda não
  *   possuir vínculo com nenhuma organização cadastrada.
- * - Resolve papel RBAC e status de assinatura (`subscription_status`), injetando essas
- *   permissões no componente retrátil `DashboardSidebar`.
+ * - Resolve papel RBAC e o acesso por módulo (assinatura ou carga grátis), injetando os
+ *   módulos bloqueados (cadeado) no componente retrátil `DashboardSidebar`.
  *
  * CHANGELOG:
  * - [24/11/2026] v1.0.0: Criação do layout multi-tenant com Sidebar dinâmica e RBAC.
@@ -23,6 +23,8 @@
  *   exibição de cadeados e redirecionamento para `/billing` em contas inativas.
  * - [26/11/2026] v1.4.0: Adicionado redirecionamento automático server-side para
  *   `/onboarding` quando o usuário autenticado ainda não possui organização vinculada.
+ * - [28/11/2026] v1.5.0: Cadeado por módulo (`loadModuleAccess`) no lugar do status global
+ *   de assinatura da organização.
  * =========================================================================================
  */
 
@@ -31,6 +33,8 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getRoleMetadata, hasPermission } from "@/lib/rbac";
 import { DashboardSidebar } from "@/components/dashboard-sidebar";
+import { loadModuleAccess } from "@/lib/subscription-guard";
+import { PRODUCT_MODULES } from "@/modules/navigation/module-registry";
 
 async function AuthenticatedDashboardShell({
   children,
@@ -48,7 +52,7 @@ async function AuthenticatedDashboardShell({
 
   const { data: membership } = await supabase
     .from("organization_members")
-    .select("role, organizations(name, subscription_status)")
+    .select("organization_id, role, organizations(name)")
     .eq("user_id", user.id)
     .limit(1)
     .maybeSingle();
@@ -72,7 +76,14 @@ async function AuthenticatedDashboardShell({
   const canManageTeam = hasPermission(role, "team:manage");
 
   const orgName = orgData.name ?? "Minha Organização";
-  const isSubscriptionActive = orgData.subscription_status === "active";
+  const moduleAccess = await Promise.all(
+    PRODUCT_MODULES.map(async (module) => ({
+      slug: module.slug,
+      isLocked: (await loadModuleAccess(membership.organization_id as string, module.slug))
+        .isLocked,
+    }))
+  );
+  const lockedModules = moduleAccess.filter((m) => m.isLocked).map((m) => m.slug);
 
   return (
     <div className="min-h-screen flex bg-slate-50 text-slate-900">
@@ -82,7 +93,7 @@ async function AuthenticatedDashboardShell({
         roleLabel={roleMeta.label}
         canConfigureRm={canConfigureRm}
         canManageTeam={canManageTeam}
-        isSubscriptionActive={isSubscriptionActive}
+        lockedModules={lockedModules}
       />
       <main className="flex-1 overflow-y-auto p-6 md:p-8">{children}</main>
     </div>

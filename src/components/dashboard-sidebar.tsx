@@ -7,14 +7,14 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    25/11/2026
- * VERSÃO:  1.1.0
+ * VERSÃO:  1.3.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Renderiza o menu lateral retrátil multi-tenant com controle de visibilidade RBAC e
  * bloqueio por assinatura:
- * - Quando `isSubscriptionActive === false`, exibe cadeado nos módulos operacionais e
- *   administrativos, redirecionando o clique para `/billing`, além de destacar o botão
- *   "Ativar Assinatura".
+ * - Módulos agrupados (registro em `module-registry.ts`). Itens operacionais de um módulo
+ *   bloqueado (`lockedModules`) exibem cadeado e levam a `/billing`; Dashboard e Histórico
+ *   permanecem em leitura. O botão "Ativar Assinatura" aparece quando há módulo bloqueado.
  * - Apenas `owner` e `admin` visualizam Conexão TOTVS RM e Equipe & Usuários.
  * - Possui botão fixo no rodapé para recolher/expandir o menu (modo ícones vs completo).
  *
@@ -22,6 +22,10 @@
  * - [25/11/2026] v1.0.0: Criação do menu lateral retrátil com destaque de rota ativa e logout.
  * - [25/11/2026] v1.1.0: Adicionado bloqueio visual com cadeados para contas com assinatura
  *   inativa e atalho para a tela `/billing`.
+ * - [28/11/2026] v1.2.0: Itens de módulo agrupados sob o grupo recolhível "Coparticipação",
+ *   alimentados por src/modules/navigation/module-registry.ts.
+ * - [28/11/2026] v1.3.0: Cadeado por módulo (lockedModules). Conexão RM e Equipe não têm mais
+ *   cadeado (independem de assinatura).
  * =========================================================================================
  */
 
@@ -29,6 +33,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  ChevronDown,
   CreditCard,
   HeartPulse,
   History,
@@ -41,8 +46,20 @@ import {
   ShieldCheck,
   Sparkles,
   Users,
+  type LucideIcon,
 } from "lucide-react";
 import { signOutUser } from "@/services/auth.service";
+import {
+  isModuleActive,
+  ModuleIconKey,
+  PRODUCT_MODULES,
+} from "@/modules/navigation/module-registry";
+
+const MODULE_ICONS: Record<ModuleIconKey, LucideIcon> = {
+  dashboard: LayoutDashboard,
+  "heart-pulse": HeartPulse,
+  history: History,
+};
 
 interface DashboardSidebarProps {
   orgName: string;
@@ -50,7 +67,8 @@ interface DashboardSidebarProps {
   roleLabel: string;
   canConfigureRm: boolean;
   canManageTeam: boolean;
-  isSubscriptionActive: boolean;
+  /** Slugs dos módulos com cadeado (carga grátis consumida, vencido ou cancelado). */
+  lockedModules: string[];
 }
 
 export function DashboardSidebar({
@@ -59,11 +77,21 @@ export function DashboardSidebar({
   roleLabel,
   canConfigureRm,
   canManageTeam,
-  isSubscriptionActive,
+  lockedModules,
 }: DashboardSidebarProps) {
   const pathname = usePathname();
   const router = useRouter();
   const [collapsed, setCollapsed] = useState(false);
+  const [closedModules, setClosedModules] = useState<string[]>([]);
+
+  /**
+   * Recolhe ou expande o grupo de um módulo no menu.
+   */
+  function toggleModule(slug: string) {
+    setClosedModules((prev) =>
+      prev.includes(slug) ? prev.filter((s) => s !== slug) : [...prev, slug]
+    );
+  }
 
   /**
    * Encerra a sessão do usuário e redireciona para a tela de login.
@@ -78,8 +106,8 @@ export function DashboardSidebar({
    * Resolve a rota de destino: se o item exigir assinatura ativa e a conta estiver
    * inativa, direciona para a tela visual de assinatura (`/billing`).
    */
-  function resolveHref(href: string, requiresActive = true) {
-    if (requiresActive && !isSubscriptionActive) {
+  function resolveHref(href: string, locked = false) {
+    if (locked) {
       return "/billing";
     }
     return href;
@@ -103,7 +131,7 @@ export function DashboardSidebar({
     }`;
   }
 
-  const isLocked = !isSubscriptionActive;
+  const hasLockedModule = lockedModules.length > 0;
 
   return (
     <aside
@@ -132,7 +160,7 @@ export function DashboardSidebar({
         </div>
 
         {/* Botão destacado de Ativação quando a assinatura está inativa */}
-        {isLocked && (
+        {hasLockedModule && (
           <Link
             href="/billing"
             title="Ativar Assinatura GenteSync"
@@ -145,63 +173,66 @@ export function DashboardSidebar({
           </Link>
         )}
 
-        {/* Principal */}
-        {!collapsed && (
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 px-3 mb-2">
-            Principal
-          </div>
-        )}
-        <nav className="space-y-1 mb-6">
-          <Link
-            href="/dashboard"
-            title="Visão Geral (Dashboard)"
-            className={getLinkClasses("/dashboard", false)}
-          >
-            <LayoutDashboard className="h-4 w-4 shrink-0" />
-            {!collapsed && <span>Dashboard</span>}
-          </Link>
+        {/* Módulos de negócio (menu agrupado) */}
+        <nav className="space-y-4 mb-6">
+          {PRODUCT_MODULES.map((module) => {
+            const isOpen = collapsed || !closedModules.includes(module.slug);
+            const moduleActive = isModuleActive(module, pathname);
 
-          <Link
-            href={resolveHref("/agents/unimed-copart")}
-            title={
-              isLocked
-                ? "Coparticipação Unimed (Assinatura necessária)"
-                : "Coparticipação Unimed"
-            }
-            className={getLinkClasses("/agents/unimed-copart", isLocked)}
-          >
-            <HeartPulse className="h-4 w-4 shrink-0 text-emerald-400" />
-            {!collapsed && (
-              <>
-                <span className="truncate">Coparticipação Unimed</span>
-                {isLocked && (
-                  <Lock className="h-3.5 w-3.5 text-amber-400 ml-auto shrink-0" />
+            return (
+              <div key={module.slug} className="space-y-1">
+                {!collapsed && (
+                  <button
+                    type="button"
+                    onClick={() => toggleModule(module.slug)}
+                    aria-expanded={isOpen}
+                    title={isOpen ? `Recolher ${module.label}` : `Expandir ${module.label}`}
+                    className={`w-full flex items-center justify-between px-3 mb-1 text-[11px] font-semibold uppercase tracking-wider transition ${
+                      moduleActive ? "text-blue-300" : "text-slate-400 hover:text-slate-200"
+                    }`}
+                  >
+                    <span>{module.label}</span>
+                    <ChevronDown
+                      className={`h-3.5 w-3.5 transition-transform ${
+                        isOpen ? "" : "-rotate-90"
+                      }`}
+                    />
+                  </button>
                 )}
-              </>
-            )}
-          </Link>
 
-          <Link
-            href={resolveHref("/history")}
-            title={
-              isLocked
-                ? "Histórico de Cargas (Assinatura necessária)"
-                : "Histórico de Cargas"
-            }
-            className={getLinkClasses("/history", isLocked)}
-          >
-            <History className="h-4 w-4 shrink-0 text-sky-400" />
-            {!collapsed && (
-              <>
-                <span className="truncate">Histórico de Cargas</span>
-                {isLocked && (
-                  <Lock className="h-3.5 w-3.5 text-amber-400 ml-auto shrink-0" />
-                )}
-              </>
-            )}
-          </Link>
+                {isOpen &&
+                  module.items.map((item) => {
+                    const Icon = MODULE_ICONS[item.icon];
+                    const locked =
+                      item.lockWhenBlocked && lockedModules.includes(module.slug);
+
+                    return (
+                      <Link
+                        key={item.href}
+                        href={resolveHref(item.href, locked)}
+                        title={
+                          locked
+                            ? `${item.label} (Assinatura necessária)`
+                            : item.title
+                        }
+                        className={getLinkClasses(item.href, locked)}
+                      >
+                        <Icon className={`h-4 w-4 shrink-0 ${item.iconClassName}`} />
+                        {!collapsed && (
+                          <>
+                            <span className="truncate">{item.label}</span>
+                            {locked && (
+                              <Lock className="h-3.5 w-3.5 text-amber-400 ml-auto shrink-0" />
+                            )}
+                          </>
+                        )}
+                      </Link>
+                    );
+                  })}
+              </div>
+            );
+          })}
         </nav>
-
         {/* Administração (RBAC) */}
         {(canConfigureRm || canManageTeam) && (
           <>
@@ -213,45 +244,23 @@ export function DashboardSidebar({
             <nav className="space-y-1">
               {canConfigureRm && (
                 <Link
-                  href={resolveHref("/settings/rm")}
-                  title={
-                    isLocked
-                      ? "Conexão TOTVS RM (Assinatura necessária)"
-                      : "Conexão TOTVS RM"
-                  }
-                  className={getLinkClasses("/settings/rm", isLocked)}
+                  href="/settings/rm"
+                  title="Conexão TOTVS RM"
+                  className={getLinkClasses("/settings/rm")}
                 >
                   <Settings className="h-4 w-4 shrink-0 text-blue-400" />
-                  {!collapsed && (
-                    <>
-                      <span className="truncate">Conexão TOTVS RM</span>
-                      {isLocked && (
-                        <Lock className="h-3.5 w-3.5 text-amber-400 ml-auto shrink-0" />
-                      )}
-                    </>
-                  )}
+                  {!collapsed && <span className="truncate">Conexão TOTVS RM</span>}
                 </Link>
               )}
 
               {canManageTeam && (
                 <Link
-                  href={resolveHref("/settings/team")}
-                  title={
-                    isLocked
-                      ? "Equipe & Usuários (Assinatura necessária)"
-                      : "Equipe e Usuários"
-                  }
-                  className={getLinkClasses("/settings/team", isLocked)}
+                  href="/settings/team"
+                  title="Equipe e Usuários"
+                  className={getLinkClasses("/settings/team")}
                 >
                   <Users className="h-4 w-4 shrink-0 text-violet-400" />
-                  {!collapsed && (
-                    <>
-                      <span className="truncate">Equipe &amp; Usuários</span>
-                      {isLocked && (
-                        <Lock className="h-3.5 w-3.5 text-amber-400 ml-auto shrink-0" />
-                      )}
-                    </>
-                  )}
+                  {!collapsed && <span className="truncate">Equipe &amp; Usuários</span>}
                 </Link>
               )}
             </nav>

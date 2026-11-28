@@ -17,6 +17,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getActiveOrgContext } from "@/lib/supabase/server";
+import { guardAgentOperation, guardErrorResponse } from "@/lib/subscription-guard";
+import { MODULE_SLUGS, UNIMED_AGENT_SLUG } from "@/modules/billing/module-access";
+import { refreshAgentRunStatus } from "@/lib/agent-runs";
 import { loadOrganizationRmConfig } from "@/lib/rm/client";
 import { consultarBeneficiarioRm } from "@/lib/rm/lookup";
 
@@ -34,7 +37,14 @@ const auditChunkSchema = z.object({
 export async function POST(request: NextRequest) {
   try {
     const body = auditChunkSchema.parse(await request.json());
-    const { supabase, organizationId } = await getActiveOrgContext();
+    const ctx = await getActiveOrgContext();
+    await guardAgentOperation(ctx, {
+      moduleSlug: MODULE_SLUGS.COPARTICIPACAO,
+      permission: "agent:execute",
+      intent: "run",
+      runKey: body.numContrato,
+    });
+    const { supabase, organizationId } = ctx;
     const rmConfig = await loadOrganizationRmConfig(supabase, organizationId);
 
     // 1. Busca o próximo lote de registros pendentes (Status 1)
@@ -163,6 +173,8 @@ export async function POST(request: NextRequest) {
       .eq("num_contrato", body.numContrato)
       .eq("status_integracao", 1);
 
+    await refreshAgentRunStatus(ctx, UNIMED_AGENT_SLUG, body.numContrato);
+
     return NextResponse.json({
       status: restantes && restantes > 0 ? "EM_ANDAMENTO" : "CONCLUIDO",
       processados: pendentes.length,
@@ -172,6 +184,8 @@ export async function POST(request: NextRequest) {
       restantes: restantes ?? 0,
     });
   } catch (error) {
+    const guarded = guardErrorResponse(error);
+    if (guarded) return guarded;
     const message = error instanceof Error ? error.message : "Erro na auditoria.";
     return NextResponse.json(
       { status: "ERRO", mensagem: message },

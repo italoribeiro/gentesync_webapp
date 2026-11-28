@@ -41,6 +41,10 @@ export interface DashboardBatchItem {
   historySyncedCount: number;
   envelopeSyncedCount: number;
   pendingCount: number;
+  /** Linhas terminais sem integração (demitido ou não localizado no RM). */
+  notIntegratedCount: number;
+  /** Status da execução (`agent_runs.status`). */
+  runStatus: string;
 }
 
 /**

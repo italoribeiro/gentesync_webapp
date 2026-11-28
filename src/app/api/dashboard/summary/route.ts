@@ -5,12 +5,12 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    26/11/2026
- * VERSÃO:  2.1.0
+ * VERSÃO:  3.0.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Autentica o usuário, resolve a organização ativa (multi-tenant), avalia a matriz de
- * Entitlements (`subscription_status` + papel RBAC), consulta as colunas reais de
- * `public.unimed_staging` ordenadas por `data_importacao` e delega a agregação financeira
+ * Entitlements (acesso ao módulo + papel RBAC), consulta as execuções em `public.agent_runs`
+ * (uma por fatura) e delega a agregação financeira
  * ao módulo de domínio `src/modules/dashboard/summary.service.ts`.
  *
  * CHANGELOG:
@@ -20,6 +20,9 @@
  *   `coparticipacao_valor`, `status_integracao`).
  * - [26/11/2026] v2.1.0: Injeção do motor central de Entitlements (`evaluateEntitlements`)
  *   para controle unificado de assinatura ativa + permissões RBAC no Dashboard.
+ * - [28/11/2026] v2.2.0: Entitlements passam a usar o acesso por módulo (carga grátis). Corrigida a
+ *   consulta da conexão RM (coluna `host_url`; antes `base_url` não existia).
+ * - [28/11/2026] v3.0.0: Lotes e KPIs passam a vir de `agent_runs` (antes varria `unimed_staging`).
  * =========================================================================================
  */
 
@@ -27,9 +30,11 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import {
   buildDashboardSummary,
-  RawUnimedStagingRecord,
+  RawAgentRunRecord,
 } from "@/modules/dashboard/summary.service";
 import { evaluateEntitlements } from "@/modules/billing/entitlements";
+import { loadModuleAccess } from "@/lib/subscription-guard";
+import { MODULE_SLUGS } from "@/modules/billing/module-access";
 
 /**
  * GET /api/dashboard/summary
@@ -50,7 +55,7 @@ export async function GET() {
     // Resolve organização ativa, papel RBAC e status da assinatura
     const { data: membership } = await supabase
       .from("organization_members")
-      .select("organization_id, role, organizations(subscription_status)")
+      .select("organization_id, role")
       .eq("user_id", user.id)
       .limit(1)
       .maybeSingle();
@@ -63,43 +68,36 @@ export async function GET() {
     }
 
     const orgId = membership.organization_id as string;
-    const orgData = Array.isArray(membership.organizations)
-      ? membership.organizations[0]
-      : membership.organizations;
-
     // Calcula permissões efetivas combinando assinatura ativa + papel RBAC
     const entitlements = evaluateEntitlements(
-      orgData?.subscription_status,
+      await loadModuleAccess(orgId, MODULE_SLUGS.COPARTICIPACAO),
       membership.role
     );
 
     // Verifica se a conexão TOTVS RM já está cadastrada para a organização
     const { data: rmConn } = await supabase
       .from("rm_connections")
-      .select("id, base_url")
+      .select("id, host_url")
       .eq("organization_id", orgId)
       .limit(1)
       .maybeSingle();
 
-    // Consulta as colunas reais de staging da organização
+    // Uma linha por fatura/carga (agent_runs), com totais e contadores por status.
     const { data: rows, error } = await supabase
-      .from("unimed_staging")
-      .select(
-        "id, num_contrato, data_importacao, coparticipacao_valor, status_integracao"
-      )
+      .from("agent_runs")
+      .select("reference_key, status, total_rows, total_amount, created_at, metadata")
       .eq("organization_id", orgId)
-      .order("data_importacao", { ascending: false });
+      .order("created_at", { ascending: false });
 
     if (error) {
       return NextResponse.json(
-        { error: `Erro ao consultar staging: ${error.message}` },
+        { error: `Erro ao consultar execuções: ${error.message}` },
         { status: 500 }
       );
     }
-
     const summary = buildDashboardSummary(
-      (rows ?? []) as RawUnimedStagingRecord[],
-      Boolean(rmConn?.base_url)
+      (rows ?? []) as RawAgentRunRecord[],
+      Boolean(rmConn?.host_url)
     );
 
     return NextResponse.json({

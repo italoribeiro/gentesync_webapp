@@ -21,6 +21,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getActiveOrgContext } from "@/lib/supabase/server";
 import { assertPermission } from "@/lib/rbac";
+import {
+  guardAgentOperation,
+  guardErrorResponse,
+  markFreeLoadCompleted,
+} from "@/lib/subscription-guard";
+import { MODULE_SLUGS, UNIMED_AGENT_SLUG } from "@/modules/billing/module-access";
+import { deleteAgentRun } from "@/lib/agent-runs";
 
 /**
  * GET /api/agents/unimed/staging?numContrato=...
@@ -91,7 +98,8 @@ export async function GET(request: NextRequest) {
  */
 export async function DELETE(request: NextRequest) {
   try {
-    const { supabase, organizationId, role } = await getActiveOrgContext();
+    const ctx = await getActiveOrgContext();
+    const { supabase, organizationId, role } = ctx;
     assertPermission(role, "agent:panic");
 
     const numContrato = request.nextUrl.searchParams.get("numContrato")?.trim();
@@ -102,6 +110,13 @@ export async function DELETE(request: NextRequest) {
       );
     }
 
+    const { access, runId } = await guardAgentOperation(ctx, {
+      moduleSlug: MODULE_SLUGS.COPARTICIPACAO,
+      permission: "agent:panic",
+      intent: "run",
+      runKey: numContrato,
+    });
+
     const { error } = await supabase
       .from("unimed_staging")
       .delete()
@@ -110,11 +125,20 @@ export async function DELETE(request: NextRequest) {
 
     if (error) throw error;
 
+    // Estornar a execução dona da carga grátis consome a carga grátis.
+    if (runId && access.state === "free_in_progress" && access.freeRunId === runId) {
+      await markFreeLoadCompleted(organizationId, MODULE_SLUGS.COPARTICIPACAO, runId);
+    }
+
+    await deleteAgentRun(ctx, UNIMED_AGENT_SLUG, numContrato);
+
     return NextResponse.json({
       status: "SUCESSO",
       mensagem: `Carga do contrato ${numContrato} excluída com sucesso.`,
     });
   } catch (error) {
+    const guarded = guardErrorResponse(error);
+    if (guarded) return guarded;
     const isForbidden =
       error instanceof Error && error.message.includes("Acesso negado (RBAC)");
     const message =

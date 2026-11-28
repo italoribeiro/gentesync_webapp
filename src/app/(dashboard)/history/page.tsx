@@ -110,9 +110,7 @@ export default function HistoryPage() {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {data.batches.map((batch) => {
-                  const fullySynced =
-                    batch.envelopeSyncedCount === batch.totalRecords &&
-                    batch.totalRecords > 0;
+                  const fullySynced = batch.runStatus === "completed";
 
                   return (
                     <tr key={batch.batchId} className="hover:bg-slate-50/70">
@@ -135,10 +133,17 @@ export default function HistoryPage() {
                       </td>
                       <td className="px-5 py-4">
                         {fullySynced ? (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                            <CheckCircle2 className="h-3.5 w-3.5" />
-                            100% Integrado
-                          </span>
+                          <>
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              Integrado
+                            </span>
+                            {batch.notIntegratedCount > 0 && (
+                              <span className="ml-1.5 inline-flex items-center px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-xs font-medium">
+                                {batch.notIntegratedCount} sem integração
+                              </span>
+                            )}
+                          </>
                         ) : (
                           <div className="flex flex-wrap gap-1.5 text-xs">
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-medium">

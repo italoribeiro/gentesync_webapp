@@ -17,6 +17,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getActiveOrgContext } from "@/lib/supabase/server";
+import { guardAgentOperation, guardErrorResponse } from "@/lib/subscription-guard";
+import { MODULE_SLUGS, UNIMED_AGENT_SLUG } from "@/modules/billing/module-access";
+import { refreshAgentRunStatus } from "@/lib/agent-runs";
 import { loadOrganizationRmConfig } from "@/lib/rm/client";
 import { deletarMovimentoEnvelopeRm } from "@/lib/rm/pay-envelope";
 
@@ -32,7 +35,15 @@ const revertSchema = z.object({
 export async function POST(request: NextRequest) {
   try {
     const body = revertSchema.parse(await request.json());
-    const { supabase, organizationId } = await getActiveOrgContext();
+    const ctx = await getActiveOrgContext();
+    await guardAgentOperation(ctx, {
+      moduleSlug: MODULE_SLUGS.COPARTICIPACAO,
+      permission: "agent:panic",
+      intent: "run",
+      runKey: body.numContrato,
+      writesToRm: true,
+    });
+    const { supabase, organizationId } = ctx;
     const rmConfig = await loadOrganizationRmConfig(supabase, organizationId);
 
     const { data: sincronizados, error: fetchError } = await supabase
@@ -99,6 +110,8 @@ export async function POST(request: NextRequest) {
 
     const recibosRestantes = Math.max(0, todosRecibos.length - loteAtual.length);
 
+    await refreshAgentRunStatus(ctx, UNIMED_AGENT_SLUG, body.numContrato);
+
     return NextResponse.json({
       status: recibosRestantes > 0 ? "EM_ANDAMENTO" : "CONCLUIDO",
       revertidos,
@@ -106,6 +119,8 @@ export async function POST(request: NextRequest) {
       recibosRestantes,
     });
   } catch (error) {
+    const guarded = guardErrorResponse(error);
+    if (guarded) return guarded;
     const message =
       error instanceof Error ? error.message : "Erro ao reverter envelope.";
     return NextResponse.json(

@@ -1,0 +1,33 @@
+-- =========================================================================================
+-- ARQUIVO: supabase/migrations/003_security_hardening.sql
+-- CAMADA:  Database / Segurança (RLS)
+-- PRODUTO: GenteSync Enterprise SaaS
+-- AUTOR:   GenteSync Engineering
+-- DATA:    28/11/2026
+-- VERSÃO:  1.0.0
+-- =========================================================================================
+-- REGRA DE NEGÓCIO:
+-- Remove duas políticas de INSERT permissivas demais, descobertas na leitura do schema real:
+--  1. organizations / authenticated_insert_organizations (CHECK true):
+--     permitia a qualquer usuário autenticado criar uma organização escolhendo os valores,
+--     inclusive subscription_status = 'active' (burlaria o billing).
+--  2. organization_members / authenticated_insert_own_membership (CHECK user_id = auth.uid()):
+--     permitia a qualquer usuário autenticado se inserir como 'owner' de QUALQUER organização.
+--
+-- Nenhum fluxo do app depende delas:
+--  - Onboarding (/api/onboarding/register) usa o client admin (service_role), que ignora RLS.
+--  - Gestão de equipe usa RPCs SECURITY DEFINER (add/remove_organization_member).
+--  - create_tenant_for_user é SECURITY DEFINER.
+--
+-- REVERSÃO (não recomendada):
+--   create policy authenticated_insert_organizations on public.organizations
+--     for insert to authenticated with check (true);
+--   create policy authenticated_insert_own_membership on public.organization_members
+--     for insert to authenticated with check (user_id = auth.uid());
+--
+-- CHANGELOG:
+-- - [28/11/2026] v1.0.0: Remoção das políticas de INSERT permissivas.
+-- =========================================================================================
+
+drop policy if exists authenticated_insert_organizations on public.organizations;
+drop policy if exists authenticated_insert_own_membership on public.organization_members;

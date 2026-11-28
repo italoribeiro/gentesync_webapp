@@ -17,6 +17,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getActiveOrgContext } from "@/lib/supabase/server";
+import {
+  finalizeFreeLoadIfDone,
+  guardAgentOperation,
+  guardErrorResponse,
+} from "@/lib/subscription-guard";
+import { MODULE_SLUGS, UNIMED_AGENT_SLUG } from "@/modules/billing/module-access";
+import { refreshAgentRunStatus } from "@/lib/agent-runs";
 import { loadOrganizationRmConfig } from "@/lib/rm/client";
 import { enviarMovimentoEnvelopeRm } from "@/lib/rm/pay-envelope";
 import { consolidarParaEnvelope } from "@/modules/unimed/map-reduce";
@@ -39,7 +46,15 @@ const syncEnvelopeSchema = z.object({
 export async function POST(request: NextRequest) {
   try {
     const body = syncEnvelopeSchema.parse(await request.json());
-    const { supabase, organizationId } = await getActiveOrgContext();
+    const ctx = await getActiveOrgContext();
+    const { runId } = await guardAgentOperation(ctx, {
+      moduleSlug: MODULE_SLUGS.COPARTICIPACAO,
+      permission: "agent:execute",
+      intent: "run",
+      runKey: body.numContrato,
+      writesToRm: true,
+    });
+    const { supabase, organizationId } = ctx;
     const rmConfig = await loadOrganizationRmConfig(supabase, organizationId);
 
     const statusAlvo = body.reprocessarErros ? [5, 8] : [5];
@@ -56,6 +71,9 @@ export async function POST(request: NextRequest) {
     if (fetchError) throw fetchError;
 
     if (!elegiveis || elegiveis.length === 0) {
+      if (runId) {
+        await finalizeFreeLoadIfDone(ctx, MODULE_SLUGS.COPARTICIPACAO, runId, body.numContrato);
+      }
       return NextResponse.json({
         status: "CONCLUIDO",
         gruposProcessados: 0,
@@ -138,6 +156,12 @@ export async function POST(request: NextRequest) {
       ? 0
       : Math.max(0, todosGrupos.length - loteAtual.length);
 
+    await refreshAgentRunStatus(ctx, UNIMED_AGENT_SLUG, body.numContrato);
+
+    if (runId && !disjuntorAcionado && gruposRestantes === 0) {
+      await finalizeFreeLoadIfDone(ctx, MODULE_SLUGS.COPARTICIPACAO, runId, body.numContrato);
+    }
+
     return NextResponse.json({
       status: disjuntorAcionado
         ? "ABORTADO_POR_DISJUNTOR"
@@ -152,6 +176,8 @@ export async function POST(request: NextRequest) {
       gruposRestantes,
     });
   } catch (error) {
+    const guarded = guardErrorResponse(error);
+    if (guarded) return guarded;
     const message =
       error instanceof Error ? error.message : "Erro ao sincronizar envelope.";
     return NextResponse.json(

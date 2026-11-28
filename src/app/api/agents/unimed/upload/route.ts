@@ -16,6 +16,9 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { getActiveOrgContext } from "@/lib/supabase/server";
+import { guardAgentOperation, guardErrorResponse } from "@/lib/subscription-guard";
+import { MODULE_SLUGS, UNIMED_AGENT_SLUG } from "@/modules/billing/module-access";
+import { registerUploadRun } from "@/lib/agent-runs";
 import { parseUnimedExcel } from "@/modules/unimed/parser";
 
 const INSERT_BATCH_SIZE = 200;
@@ -26,7 +29,13 @@ const INSERT_BATCH_SIZE = 200;
  */
 export async function POST(request: NextRequest) {
   try {
-    const { supabase, user, organizationId } = await getActiveOrgContext();
+    const ctx = await getActiveOrgContext();
+    await guardAgentOperation(ctx, {
+      moduleSlug: MODULE_SLUGS.COPARTICIPACAO,
+      permission: "agent:execute",
+      intent: "upload",
+    });
+    const { supabase, user, organizationId } = ctx;
 
     const formData = await request.formData();
     const file = formData.get("file") as File | null;
@@ -94,6 +103,19 @@ export async function POST(request: NextRequest) {
       if (insertError) throw insertError;
     }
 
+    await registerUploadRun(ctx, {
+      agentSlug: UNIMED_AGENT_SLUG,
+      referenceKey: report.numContratoDetectado,
+      totalRows: report.linhasValidas,
+      totalAmount: report.valorTotalValido,
+      metadata: {
+        arquivo: file.name,
+        tamanhoBytes: file.size,
+        totalLinhasLidas: report.totalLinhasLidas,
+        linhasRejeitadas: report.linhasRejeitadas,
+      },
+    });
+
     return NextResponse.json({
       status: "SUCESSO",
       numContrato: report.numContratoDetectado,
@@ -104,6 +126,8 @@ export async function POST(request: NextRequest) {
       rejeicoes: report.rejeicoes.slice(0, 100),
     });
   } catch (error: unknown) {
+    const guarded = guardErrorResponse(error);
+    if (guarded) return guarded;
     let message = "Erro interno no upload.";
 
     if (error instanceof Error) {

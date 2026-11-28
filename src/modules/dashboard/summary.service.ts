@@ -4,32 +4,43 @@
  * CAMADA:  Domain / Business Rules (Módulo Dashboard & Histórico)
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
- * DATA:    25/11/2026
- * VERSÃO:  2.0.0
+ * DATA:    28/11/2026
+ * VERSÃO:  3.0.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
- * Consolida os indicadores operacionais e financeiros da organização diretamente sobre o
- * schema real da tabela `public.unimed_staging`:
- * - Converte `coparticipacao_valor` (numeric) para centavos inteiros para soma exata.
- * - Classifica o ciclo de vida pelo campo `status_integracao`:
- *     - `< 3`: Pendente de integração no RM (aguardando auditoria ou envio).
- *     - `>= 3`: Integrado no Histórico de Assistência à Saúde do TOTVS RM.
- *     - `>= 4`: Integrado no Envelope de Pagamento (PFMOVTEMP / Folha).
- * - Agrupa os registros por `num_contrato` (lote/fatura) para exibição no Histórico.
+ * Consolida os indicadores operacionais e financeiros da organização a partir de
+ * `public.agent_runs` (uma linha por fatura/carga), sem varrer a staging a cada abertura:
+ * - Totais e valor vêm de `total_rows` e `total_amount` (convertido para centavos inteiros).
+ * - Os contadores por `status_integracao` vêm de `metadata.statusCounts`, mantidos pelas rotas
+ *   de processamento (`src/lib/agent-runs.ts`).
+ * - Semântica dos contadores (status reais gravados pelo agente Unimed):
+ *     - Histórico gravado no RM: status 5 (histórico OK) e 7 (envelope OK).
+ *     - Lançado no envelope de pagamento (PFMOVTEMP): status 7.
+ *     - Pendente de ação: status 1, 2, 5, 6 e 8 (a auditar, a enviar ou com erro reprocessável).
+ *     - Sem integração: status 3 (colaborador demitido) e 4 (não localizado no RM). São estados
+ *       terminais e não contam como pendentes.
+ * - Execuções sem `statusCounts` (legadas) são tratadas como totalmente pendentes.
  *
  * CHANGELOG:
  * - [25/11/2026] v1.0.0: Criação inicial do módulo de agregação do Dashboard.
  * - [25/11/2026] v2.0.0: Alinhamento com o schema real em português de `unimed_staging`
  *   (`num_contrato`, `data_importacao`, `coparticipacao_valor`, `status_integracao`).
+ * - [28/11/2026] v3.0.0: Passa a ler `agent_runs` e corrige a classificação dos status
+ *   (antes `>= 3` e `>= 4` não correspondiam aos status gravados). Novos campos por lote:
+ *   `runStatus` e `notIntegratedCount`.
  * =========================================================================================
  */
 
-export interface RawUnimedStagingRecord {
-  id: number;
-  num_contrato: string;
-  data_importacao: string;
-  coparticipacao_valor: number | string;
-  status_integracao: number;
+/**
+ * Linha de `agent_runs` consumida pelo resumo.
+ */
+export interface RawAgentRunRecord {
+  reference_key: string;
+  status: string;
+  total_rows: number | string | null;
+  total_amount: number | string | null;
+  created_at: string;
+  metadata: { statusCounts?: Record<string, number> } | null;
 }
 
 export interface AggregatedBatch {
@@ -41,6 +52,10 @@ export interface AggregatedBatch {
   historySyncedCount: number;
   envelopeSyncedCount: number;
   pendingCount: number;
+  /** Linhas terminais sem integração (demitido ou não localizado no RM). */
+  notIntegratedCount: number;
+  /** Status da execução em `agent_runs.status`. */
+  runStatus: string;
 }
 
 export interface DashboardSummaryResult {
@@ -57,73 +72,63 @@ export interface DashboardSummaryResult {
 }
 
 /**
- * Processa os registros brutos da tabela `unimed_staging` e retorna KPIs consolidados
- * e lotes agrupados por número de contrato/fatura.
+ * Converte um valor numérico (ou texto numérico) em inteiro, com 0 como fallback seguro.
+ */
+function toInt(value: unknown): number {
+  const n = Number(value ?? 0);
+  return Number.isFinite(n) ? Math.round(n) : 0;
+}
+
+/**
+ * Constrói o resumo do Dashboard e a lista de lotes a partir das execuções.
+ *
+ * @param runs Execuções (`agent_runs`) da organização, da mais recente para a mais antiga
+ * @param rmConfigured Indica se a conexão TOTVS RM já está cadastrada
  */
 export function buildDashboardSummary(
-  records: RawUnimedStagingRecord[],
+  runs: RawAgentRunRecord[],
   rmConfigured: boolean
 ): DashboardSummaryResult {
-  let totalRecords = 0;
-  let totalAmountCents = 0;
-  let historySyncedCount = 0;
-  let envelopeSyncedCount = 0;
-  let pendingCount = 0;
+  const batches: AggregatedBatch[] = runs.map((run) => {
+    const totalRecords = toInt(run.total_rows);
+    const totalAmountCents = Math.round(Number(run.total_amount ?? 0) * 100) || 0;
+    const counts = run.metadata?.statusCounts;
+    const c = (status: number) => toInt(counts?.[String(status)]);
 
-  const batchMap = new Map<string, AggregatedBatch>();
+    const historySyncedCount = counts ? c(5) + c(7) : 0;
+    const envelopeSyncedCount = counts ? c(7) : 0;
+    const notIntegratedCount = counts ? c(3) + c(4) : 0;
+    const pendingCount = counts
+      ? c(1) + c(2) + c(5) + c(6) + c(8)
+      : totalRecords;
 
-  for (const row of records) {
-    totalRecords += 1;
-
-    // Conversão segura de valor decimal (numeric) para centavos inteiros
-    const numericValue = Number(row.coparticipacao_valor ?? 0);
-    const cents = Number.isFinite(numericValue)
-      ? Math.round(numericValue * 100)
-      : 0;
-    totalAmountCents += cents;
-
-    const status = Number(row.status_integracao ?? 1);
-    const isHistory = status >= 3;
-    const isEnvelope = status >= 4;
-    const isPending = !isHistory && !isEnvelope;
-
-    if (isHistory) historySyncedCount += 1;
-    if (isEnvelope) envelopeSyncedCount += 1;
-    if (isPending) pendingCount += 1;
-
-    const contractKey = row.num_contrato || "Contrato sem identificação";
-    const existing = batchMap.get(contractKey);
-
-    if (!existing) {
-      batchMap.set(contractKey, {
-        batchId: contractKey,
-        competence: `Contrato ${contractKey}`,
-        createdAt: row.data_importacao,
-        totalRecords: 1,
-        totalAmountCents: cents,
-        historySyncedCount: isHistory ? 1 : 0,
-        envelopeSyncedCount: isEnvelope ? 1 : 0,
-        pendingCount: isPending ? 1 : 0,
-      });
-    } else {
-      existing.totalRecords += 1;
-      existing.totalAmountCents += cents;
-      if (isHistory) existing.historySyncedCount += 1;
-      if (isEnvelope) existing.envelopeSyncedCount += 1;
-      if (isPending) existing.pendingCount += 1;
-    }
-  }
-
-  return {
-    rmConfigured,
-    kpis: {
+    return {
+      batchId: run.reference_key,
+      competence: `Contrato ${run.reference_key}`,
+      createdAt: run.created_at,
       totalRecords,
       totalAmountCents,
       historySyncedCount,
       envelopeSyncedCount,
       pendingCount,
-      totalBatches: batchMap.size,
+      notIntegratedCount,
+      runStatus: run.status,
+    };
+  });
+
+  const sum = (pick: (b: AggregatedBatch) => number) =>
+    batches.reduce((acc, batch) => acc + pick(batch), 0);
+
+  return {
+    rmConfigured,
+    kpis: {
+      totalRecords: sum((b) => b.totalRecords),
+      totalAmountCents: sum((b) => b.totalAmountCents),
+      historySyncedCount: sum((b) => b.historySyncedCount),
+      envelopeSyncedCount: sum((b) => b.envelopeSyncedCount),
+      pendingCount: sum((b) => b.pendingCount),
+      totalBatches: batches.length,
     },
-    batches: Array.from(batchMap.values()),
+    batches,
   };
 }

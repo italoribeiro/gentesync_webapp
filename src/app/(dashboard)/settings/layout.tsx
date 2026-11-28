@@ -1,32 +1,32 @@
 /**
  * =========================================================================================
  * ARQUIVO: src/app/(dashboard)/settings/layout.tsx
- * CAMADA:  Presentation / Administrative & Subscription Guard Layout
+ * CAMADA:  Presentation / Administrative Guard Layout
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    26/11/2026
- * VERSÃO:  1.1.0
+ * VERSÃO:  1.2.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
- * Exige assinatura ativa (`requireActiveSubscription`) e permissão administrativa
- * (`rm:configure` ou `team:manage`) para qualquer rota dentro de `/settings/*`.
+ * Exige permissão administrativa (`rm:configure` ou `team:manage`) para qualquer rota
+ * dentro de `/settings/*`. Conexão RM e Equipe NÃO dependem de assinatura: precisam estar
+ * disponíveis antes da primeira carga (a auditoria exige a conexão RM configurada).
  *
  * CHANGELOG:
  * - [25/11/2026] v1.0.0: Criação do layout protetor RBAC com <Suspense>.
  * - [26/11/2026] v1.1.0: Adicionada verificação obrigatória de assinatura ativa.
+ * - [28/11/2026] v1.2.0: Removida a exigência de assinatura (RM e Equipe são livres).
  * =========================================================================================
  */
 
 import { Suspense } from "react";
 import { requireAnyPermission } from "@/lib/rbac-guard";
-import { requireActiveSubscription } from "@/lib/subscription-guard";
 
 async function AdminGuardBoundary({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  await requireActiveSubscription();
   await requireAnyPermission(["rm:configure", "team:manage"], "/dashboard");
   return <>{children}</>;
 }
