@@ -5,7 +5,7 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    26/11/2026
- * VERSÃO:  3.0.0
+ * VERSÃO:  3.0.1
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Autentica o usuário, resolve a organização ativa (multi-tenant), avalia a matriz de
@@ -23,11 +23,13 @@
  * - [28/11/2026] v2.2.0: Entitlements passam a usar o acesso por módulo (carga grátis). Corrigida a
  *   consulta da conexão RM (coluna `host_url`; antes `base_url` não existia).
  * - [28/11/2026] v3.0.0: Lotes e KPIs passam a vir de `agent_runs` (antes varria `unimed_staging`).
+ * - [28/11/2026] v3.0.1: `agent_runs` lida pelo client admin filtrado pela organização (o usuário não tem privilégio na tabela).
  * =========================================================================================
  */
 
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import {
   buildDashboardSummary,
   RawAgentRunRecord,
@@ -83,7 +85,9 @@ export async function GET() {
       .maybeSingle();
 
     // Uma linha por fatura/carga (agent_runs), com totais e contadores por status.
-    const { data: rows, error } = await supabase
+    // Lida pelo servidor (service_role), sempre filtrando pela organização validada acima:
+    // o papel authenticated não tem privilégio de tabela em agent_runs.
+    const { data: rows, error } = await createAdminClient()
       .from("agent_runs")
       .select("reference_key, status, total_rows, total_amount, created_at, metadata")
       .eq("organization_id", orgId)

@@ -5,7 +5,7 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    28/11/2026
- * VERSÃO:  2.0.1
+ * VERSÃO:  2.0.2
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Aplica no servidor a regra de acesso por módulo (`module-access.ts`), tanto em telas
@@ -33,6 +33,7 @@
  * - [28/11/2026] v2.0.0: Reescrito para acesso por módulo com carga grátis. Adicionados
  *   guardas de API, reserva atômica e encerramento da carga grátis.
  * - [28/11/2026] v2.0.1: `await io()` antes de ler a hora (Cache Components bloqueava o prerender).
+ * - [28/11/2026] v2.0.2: `ensureAgentRunId` usa o client admin (o usuário autenticado não tem privilégio em `agent_runs`).
  * =========================================================================================
  */
 
@@ -224,7 +225,7 @@ async function ensureAgentRunId(
   agentSlug: string,
   referenceKey: string
 ): Promise<string> {
-  const { error: upsertError } = await ctx.supabase.from("agent_runs").upsert(
+  const { error: upsertError } = await createAdminClient().from("agent_runs").upsert(
     {
       organization_id: ctx.organizationId,
       agent_slug: agentSlug,
@@ -239,7 +240,7 @@ async function ensureAgentRunId(
 
   if (upsertError) throw upsertError;
 
-  const { data, error } = await ctx.supabase
+  const { data, error } = await createAdminClient()
     .from("agent_runs")
     .select("id")
     .eq("organization_id", ctx.organizationId)

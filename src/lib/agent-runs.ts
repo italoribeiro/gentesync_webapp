@@ -5,7 +5,7 @@
  * PRODUTO: GenteSync Enterprise SaaS - Agente Coparticipação Unimed
  * AUTOR:   GenteSync Engineering
  * DATA:    28/11/2026
- * VERSÃO:  1.0.0
+ * VERSÃO:  1.0.2
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Mantém a tabela `agent_runs` (uma linha por fatura/carga):
@@ -16,7 +16,9 @@
  * - `deleteAgentRun`:         remove a execução quando a carga é estornada. A reserva da carga
  *                             grátis (`module_subscriptions.free_run_id`) não tem FK e não é
  *                             afetada.
- * Usa o client do usuário (RLS: membros gerenciam as execuções da organização).
+ * Acessa `agent_runs` SEMPRE pelo servidor (`service_role`), sempre filtrando pela organização do
+ * contexto já validado: o papel `authenticated` não tem privilégio de tabela em `agent_runs` (leitura e
+ * escrita diretas pelo cliente são negadas), o que também impede que um `viewer` grave nela.
  *
  * CORRELAÇÕES ARQUITETURAIS:
  * - Depende de: `src/modules/unimed/run-status.ts`, tabela `agent_runs` (migration 002)
@@ -25,10 +27,12 @@
  * CHANGELOG:
  * - [28/11/2026] v1.0.0: Criação do registro de execuções (upload, status e estorno).
  * - [28/11/2026] v1.0.1: Grava `metadata.statusCounts` para o resumo ler de `agent_runs`.
+ * - [28/11/2026] v1.0.2: Passa a usar o client admin (o usuário autenticado não tem privilégio em `agent_runs`).
  * =========================================================================================
  */
 
 import type { ActiveOrgContext } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { deriveRunStatus, type StagingStatusCounts } from "@/modules/unimed/run-status";
 
 const STAGING_STATUSES = [1, 2, 3, 4, 5, 6, 7, 8] as const;
@@ -52,7 +56,7 @@ export async function registerUploadRun(
   ctx: ActiveOrgContext,
   input: UploadRunInput
 ): Promise<void> {
-  const { error } = await ctx.supabase.from("agent_runs").upsert(
+  const { error } = await createAdminClient().from("agent_runs").upsert(
     {
       organization_id: ctx.organizationId,
       agent_slug: input.agentSlug,
@@ -110,7 +114,7 @@ export async function refreshAgentRunStatus(
     const status = deriveRunStatus(counts);
 
     // Preserva o restante do metadata (arquivo, linhas rejeitadas etc.) e atualiza os contadores.
-    const { data: current, error: readError } = await ctx.supabase
+    const { data: current, error: readError } = await createAdminClient()
       .from("agent_runs")
       .select("metadata")
       .eq("organization_id", ctx.organizationId)
@@ -121,7 +125,7 @@ export async function refreshAgentRunStatus(
     if (readError) throw readError;
     if (!current) return;
 
-    const { error } = await ctx.supabase
+    const { error } = await createAdminClient()
       .from("agent_runs")
       .update({
         status,
@@ -146,7 +150,7 @@ export async function deleteAgentRun(
   agentSlug: string,
   referenceKey: string
 ): Promise<void> {
-  const { error } = await ctx.supabase
+  const { error } = await createAdminClient()
     .from("agent_runs")
     .delete()
     .eq("organization_id", ctx.organizationId)
