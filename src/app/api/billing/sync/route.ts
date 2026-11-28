@@ -26,7 +26,7 @@
 import { NextResponse } from "next/server";
 import { getActiveOrgContext } from "@/lib/supabase/server";
 import { assertPermission } from "@/lib/rbac";
-import { BillingError } from "@/lib/billing/checkout";
+import { BillingError } from "@/lib/billing/errors";
 import { AsaasError } from "@/lib/billing/asaas/client";
 import { syncModuleSubscription } from "@/lib/billing/sync";
 import { MODULE_SLUGS } from "@/modules/billing/module-access";

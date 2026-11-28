@@ -174,7 +174,7 @@
 4. **Build Gate:** Nenhum commit deve ser enviado à branch principal sem aprovação limpa em `npm run build`.
 5. **Tag de retorno:** antes de mudanças grandes, criar uma tag (ex.: `pre-billing-2026-11-28`) para permitir voltar à versão estável.
 6. **Documentação viva:** toda mudança relevante atualiza o [CHANGELOG.md](./CHANGELOG.md) e o [CONTEXTO_PROJETO.md](./CONTEXTO_PROJETO.md) (fonte da verdade para humanos e IAs).
-7. **Segredos e dados reais:** nunca commitar chaves, tokens nem planilhas com dados pessoais ou de saúde (o repositório é público).
+7. **Segredos e dados reais:** nunca commitar chaves, tokens nem planilhas com dados pessoais ou de saúde (trate o repositório como se pudesse vazar).
 
 
 

@@ -5,7 +5,7 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    28/11/2026
- * VERSÃO:  2.0.0
+ * VERSÃO:  2.1.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Rede de segurança do webhook: consulta no Asaas a situação REAL da assinatura e de todas as
@@ -29,6 +29,7 @@
  *
  * CHANGELOG:
  * - [28/11/2026] v1.0.0: Criação da sincronização manual.
+ * - [28/11/2026] v2.1.0: Cobranças removidas no painel do Asaas passam a `canceled` no razão.
  * - [28/11/2026] v2.0.0: Núcleo reutilizável pela rotina automática, intervalo mínimo, toque na
  *   fila e resolução de eventos com falha.
  * =========================================================================================
@@ -53,7 +54,7 @@ import {
   deriveSubscriptionFromCharges,
   type ChargeSnapshot,
 } from "@/modules/billing/billing-state";
-import { BillingError } from "@/lib/billing/checkout";
+import { BillingError } from "@/lib/billing/errors";
 
 export interface SyncResult {
   skipped: boolean;
@@ -115,6 +116,33 @@ export async function syncSubscriptionRow(
   for (const payment of remotePayments.data.data ?? []) {
     const ledger = await applyPaymentToLedger(admin, row, payment);
     snapshots.push({ status: ledger.status, dueDate: ledger.dueDate });
+  }
+
+  // Cobranças que estão no razão mas não existem mais no provedor (removidas no painel do Asaas):
+  // ficam `canceled`. Só vale quando a listagem veio completa.
+  if (!remotePayments.data.hasMore) {
+    const remoteIds = new Set((remotePayments.data.data ?? []).map((payment) => payment.id));
+
+    const { data: local, error: localError } = await admin
+      .from("billing_expected_charges")
+      .select("id, external_charge_id")
+      .eq("subscription_id", row.id)
+      .in("status", ["expected", "overdue"]);
+
+    if (localError) throw localError;
+
+    const removedIds = (local ?? [])
+      .filter((charge) => charge.external_charge_id && !remoteIds.has(charge.external_charge_id))
+      .map((charge) => charge.id);
+
+    if (removedIds.length > 0) {
+      const { error: cancelError } = await admin
+        .from("billing_expected_charges")
+        .update({ status: "canceled", notes: "REMOVIDA_NO_PROVEDOR: a cobrança não existe mais no Asaas." })
+        .in("id", removedIds);
+
+      if (cancelError) throw cancelError;
+    }
   }
 
   const after = deriveSubscriptionFromCharges(

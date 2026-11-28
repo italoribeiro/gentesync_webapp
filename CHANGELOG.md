@@ -27,6 +27,13 @@ versionamento semântico: cada entrada é identificada por data e commit.
 ### Corrigido
 - **Produção:** `permission denied for table agent_runs` derrubava o Dashboard, o Histórico e o agente. O papel `authenticated` não tem privilégio de tabela em `agent_runs`; o código novo (`agent-runs.ts`, `ensureAgentRunId` e `/api/dashboard/summary`) a acessava com o client do usuário. Agora o servidor acessa a tabela com a `service_role`, filtrando pela organização validada (sem migration). Efeito colateral positivo: um `viewer` não consegue mais gravar em `agent_runs` pela API pública.
 
+### Corrigido (autorrecuperação do billing)
+- Cobrança removida no painel do Asaas deixava a empresa travada (assinatura ativa no provedor, sem fatura, e o razão local ainda `expected`). Agora: a **sincronização** marca como `canceled` as cobranças do razão que não existem mais no provedor; o **checkout** reaproveita a fatura em aberto (pendente **ou vencida**), **descarta e recria** a assinatura vazia (sem fatura e sem pagamento) e, se o pagamento já foi confirmado, apenas atualiza o acesso. Testado no sandbox com a empresa de teste.
+- `BillingError` movido para `lib/billing/errors.ts` (evita dependência circular).
+
+### Documentação
+- O repositório passou de público a **privado** (decisão do Italo). Na Vercel (time Hobby) isso bloqueia o deploy de commits cujo autor não seja o dono do time ("GitHub user not found"). Registrada a armadilha e as saídas possíveis no `CONTEXTO_PROJETO.md`.
+
 ### Alterado
 - `ROADMAP.md`: Sprint 1 reescrita com as decisões e entregas reais; Sprint 3 e Governança atualizadas.
 

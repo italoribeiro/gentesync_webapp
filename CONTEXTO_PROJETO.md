@@ -10,7 +10,8 @@
 > mudanças), [`ROADMAP.md`](./ROADMAP.md) (planejamento por sprints) e [`README.md`](./README.md) (visão de engenharia;
 > **parcialmente desatualizado**, veja a seção 15).
 >
-> ⚠️ **O repositório é público.** Nunca escreva neste arquivo (nem em nenhum outro) chaves, tokens, senhas, e-mails
+> ⚠️ **O repositório era público e o Italo o tornou privado em 28/11/2026** (acesso anônimo hoje retorna 404). Trate-o como
+> se pudesse vazar (colaboradores, forks, mudança de visibilidade; durante o período público qualquer pessoa pôde ler os commits). Nunca escreva neste arquivo (nem em nenhum outro) chaves, tokens, senhas, e-mails
 > pessoais ou dados reais de clientes.
 
 **Última atualização do contexto:** 28/11/2026 — commit `7948160` na `main` + correção de `agent_runs` (veja a seção 6 e o CHANGELOG).
@@ -34,7 +35,7 @@
    então aplicadas.
 7. **Token de escrita do Supabase** (`SUPABASE_ACCESS_TOKEN` no `.env.local`): foi concedido só para as migrations
    aprovadas pelo usuário. **Avise antes de qualquer outra escrita no banco.** Recomendar revogação ao final.
-8. **Nunca commitar** `.env*`, segredos nem planilhas com dados reais de pessoas (o repositório é público). A
+8. **Nunca commitar** `.env*`, segredos nem planilhas com dados reais de pessoas (trate o repositório como se pudesse vazar). A
    `UNIMED_planilha_modelo.xlsx` da raiz **é versionada porque o usuário confirmou que são apenas dados de teste**;
    qualquer outra planilha só entra no git com essa mesma confirmação.
 9. **Cabeçalho JSDoc obrigatório** em todo arquivo (seção 13) e **regra de negócio só em `.ts`** (`src/modules`,
@@ -98,7 +99,7 @@ sandbox → conferir a liberação automática** (seção 16).
 
 | Item | Valor / observação |
 | :--- | :--- |
-| Repositório | `https://github.com/italoribeiro/gentesync_webapp` (**público**), branch `main` |
+| Repositório | `https://github.com/italoribeiro/gentesync_webapp` (**privado desde 28/11/2026**; era público), branch `main` |
 | Produção | `https://gentesync.vercel.app/` — a Vercel publica a cada push na `main` |
 | Supabase | **Um único projeto** (produção = desenvolvimento). Dados atuais são de teste |
 | Asaas | **Sandbox** (`https://api-sandbox.asaas.com`). Conta **compartilhada** com outro produto do Italo (assinaturas "Ekonomi Premium" e 2 webhooks dele): nunca tocar no que não tem prefixo `gentesync:` |
@@ -314,8 +315,9 @@ R$ 99 (até 50), 199 (51–200), 399 (201–500), 799 (501–1.500); "acima de 1
 Empresa sem faixa ou com faixa desconhecida não consegue assinar (mensagem na tela). A faixa é autodeclarada.
 
 ### Checkout (`lib/billing/checkout.ts`)
-1. Resolve o plano; 2. garante a linha em `module_subscriptions`; 3. se já existe assinatura pendente, **devolve a fatura em
-aberto** (sem duplicar); 4. `ensureAsaasCustomer`: busca por `externalReference=gentesync:org:<id>` e só então cria
+1. Resolve o plano; 2. garante a linha em `module_subscriptions`; 3. se já existe assinatura no provedor: **devolve a fatura em aberto (pendente ou vencida)** sem duplicar; se a assinatura ficou
+vazia (sem fatura e sem pagamento, ex.: cobrança apagada no painel do Asaas) **descarta no provedor e recria**; se já foi
+paga, apenas atualiza o acesso; 4. `ensureAsaasCustomer`: busca por `externalReference=gentesync:org:<id>` e só então cria
 (`groupName: "GenteSync"`, sem duplicar mesmo após timeout; envia telefones e endereço); 5. cria a assinatura
 (`billingType: UNDEFINED`, `cycle: MONTHLY`, vencimento = hoje em São Paulo, `externalReference: gentesync:sub:<id>`);
 6. persiste os ids **imediatamente**; 7. lista as cobranças, grava a primeira em `billing_expected_charges` com o valor
@@ -362,7 +364,7 @@ exige `authToken` de 32–255 caracteres sem espaços e sem sequências simples.
 - **Empresa de teste:** `EMPRESA TESTE CARGA GRATIS`, CNPJ fictício `11.222.333/0001-81` (válido pelo módulo 11), faixa
   "51 a 200 funcionários" (plano R$ 199). Estado atual: fatura fictícia `TESTE-0001` (12 linhas: 10 no envelope, 1
   demitido, 1 não localizado) já processada, ou seja, **carga gratuita consumida**; e uma assinatura Asaas **pendente**
-  com a fatura de teste aberta (`https://sandbox.asaas.com/i/0_y2n2sx9ytlv1kw`). **O login e a senha estão com o
+  com a fatura de teste aberta (`https://sandbox.asaas.com/i/0_9i5cbqffeu370n`; a anterior foi apagada no painel e recriada). **O login e a senha estão com o
   usuário** (não os registre aqui). Telefones de teste seguem o padrão brasileiro `8599` + 7 dígitos.
 - **Organizações já existentes** (dados de teste do usuário): ativadas manualmente (`module_subscriptions` com
   `provider = 'manual'`); só uma tem `rm_connections` (RM em nuvem TOTVS).
@@ -424,6 +426,20 @@ exige `authToken` de 32–255 caracteres sem espaços e sem sequências simples.
 **Git**
 - `origin` HTTPS não autentica sem terminal interativo: use a URL SSH (seção 3). Depois de enviar por URL, o
   `origin/main` local fica desatualizado ("ahead N"); `git fetch` resolve.
+- **Deploy na Vercel x repositório privado (causa do bloqueio de 28/11/2026):** o projeto está num time **Hobby** do Italo. Pelas
+  regras da Vercel, o Hobby **não suporta colaboração em repositório privado**: o *autor do commit* precisa ser o **dono do time
+  Hobby** (ligado ao GitHub dele). Colaboração é gratuita só em repositório **público**. Enquanto o repositório era público, os
+  pushes do Euder publicavam sozinhos; depois que virou privado, o deploy de qualquer commit do Euder fica **Blocked**
+  ("GitHub user not found" / conta Vercel indisponível). A produção continua rodando o último commit que foi publicado
+  (`f09adca`, a correção de `agent_runs`); os commits seguintes (`a7aa51d` em diante) só tinham documentação e script.
+  **Saídas (decisão do usuário/Italo):** (a) tornar o repositório público de novo; (b) plano **Pro** da Vercel + Euder como
+  membro do time; (c) manter privado e o Italo fazer *Redeploy* manual ou ser o autor dos commits (ex.: merge feito por ele
+  no GitHub). Deploy Hook **não** é garantido como atalho (a Vercel diz que ele passa pelas mesmas verificações de autor).
+- **E-mail do autor:** o e-mail dos commits vem do `user.email` do Git (`~/.gitconfig` global da máquina do usuário = e-mail do
+  trabalho). O GitHub liga o commit a uma conta pelo e-mail do autor; **confira `git config user.email` antes de commitar**. Neste
+  repositório já está definido localmente (`.git/config`) o e-mail pessoal do usuário, que precisa estar verificado na conta
+  `euderlevi2`; alternativa garantida: o e-mail `noreply` da conta (`<id>+euderlevi2@users.noreply.github.com`). A chave
+  SSH **não** define o autor; só autentica o envio. A IA não enxerga o status dos deploys (só o usuário, no dashboard da Vercel).
 - `UNIMED_planilha_modelo.xlsx` (modelo de importação) está versionada: o usuário confirmou que são só dados de teste.
   Para planilhas novas, confirme antes se há dados reais (CPF/nomes de pessoas) e, se houver, não as commite.
 
@@ -507,6 +523,10 @@ Documentação do legado: `C:\git_gentesync\gentesync\CONTEXTO_PROJETO.md` (WAR 
 ---
 
 ## 19. Changelog do contexto
+
+- **2026-11-28 (autorrecuperação)** — A sincronização cancela no razão cobranças removidas no provedor; o checkout recria assinatura vazia e reaproveita fatura vencida. Empresa de teste agora com assinatura/fatura novas (`https://sandbox.asaas.com/i/0_9i5cbqffeu370n`).
+
+- **2026-11-28 (identidade do Git e Vercel)** — O repositório passou de público a **privado** (Italo). Registrados: o bloqueio de deploy na Vercel (time Hobby + repositório privado exigem que o autor seja o dono do time) e a armadilha do e-mail do autor dos commits; os 4 commits anteriores ficaram com o e-mail do trabalho.
 
 - **2026-11-28 (correção)** — Registrado o incidente `permission denied for table agent_runs` (`authenticated` sem privilégio na tabela) e a correção: acesso a `agent_runs` somente pelo servidor (`service_role`). Seções 6 e 15 ajustadas.
 

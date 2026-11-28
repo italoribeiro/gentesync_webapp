@@ -19,6 +19,7 @@
  *
  * CHANGELOG:
  * - [28/11/2026] v1.0.0: Criação (assinatura mensal e listagem de cobranças).
+ * - [28/11/2026] v1.0.2: Remoção de assinatura e paginação (`hasMore`) na listagem de cobranças.
  * - [28/11/2026] v1.0.1: Consulta de assinatura e campos extras de cobrança (para webhook e sincronização).
  * =========================================================================================
  */
@@ -47,6 +48,8 @@ export interface AsaasPayment {
 
 interface AsaasList<T> {
   data: T[];
+  hasMore?: boolean;
+  totalCount?: number;
 }
 
 /**
@@ -91,6 +94,17 @@ export async function getAsaasSubscription(ctx: AsaasCallContext, subscriptionId
   return asaasRequest<AsaasSubscription>(ctx, {
     operation: "subscription.get",
     method: "GET",
+    path: `/subscriptions/${encodeURIComponent(subscriptionId)}`,
+  });
+}
+
+/**
+ * Remove uma assinatura no Asaas (as cobranças futuras deixam de ser geradas).
+ */
+export async function deleteAsaasSubscription(ctx: AsaasCallContext, subscriptionId: string) {
+  return asaasRequest<{ deleted?: boolean; id?: string }>(ctx, {
+    operation: "subscription.delete",
+    method: "DELETE",
     path: `/subscriptions/${encodeURIComponent(subscriptionId)}`,
   });
 }

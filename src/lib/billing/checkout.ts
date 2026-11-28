@@ -5,14 +5,15 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    28/11/2026
- * VERSÃO:  1.0.0
+ * VERSÃO:  1.1.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Inicia (ou retoma) a assinatura de um módulo para a organização:
  * 1. Resolve o plano pela faixa de funcionários; "sob consulta" não tem checkout.
  * 2. Garante a linha em `module_subscriptions` (uma por organização e módulo).
- * 3. Se já existe assinatura pendente no provedor, apenas devolve a fatura em aberto
- *    (evita criar assinaturas duplicadas).
+ * 3. Se já existe assinatura no provedor: devolve a fatura em aberto (pendente ou vencida), sem
+ *    criar duplicadas; se a assinatura ficou vazia (cobrança removida no painel do Asaas), descarta
+ *    e recria; se já foi paga, apenas atualiza o acesso.
  * 4. Garante o cliente no Asaas (grupo "GenteSync"), cria a assinatura e persiste os ids
  *    imediatamente (a referência externa permite recuperar qualquer falha intermediária).
  * 5. Registra a primeira cobrança em `billing_expected_charges` (o que esperamos receber).
@@ -24,20 +25,25 @@
  *
  * CHANGELOG:
  * - [28/11/2026] v1.0.0: Criação do checkout de assinatura via Asaas.
+ * - [28/11/2026] v1.1.0: Autorrecuperação: reaproveita fatura vencida, recria assinatura vazia e atualiza o acesso se
+ *   já paga. `BillingError` movido para `errors.ts`.
  * =========================================================================================
  */
 
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { BillingError } from "@/lib/billing/errors";
 import type { ActiveOrgContext } from "@/lib/supabase/server";
 import { loadModuleAccess } from "@/lib/subscription-guard";
 import { resolvePlanForOrganization } from "@/lib/billing/plans";
-import { ASAAS_PROVIDER, type AsaasCallContext } from "@/lib/billing/asaas/client";
+import { AsaasError, ASAAS_PROVIDER, type AsaasCallContext } from "@/lib/billing/asaas/client";
 import {
   ensureAsaasCustomer,
   type OrganizationBillingProfile,
 } from "@/lib/billing/asaas/customers";
 import {
   createAsaasSubscription,
+  deleteAsaasSubscription,
   listAsaasSubscriptionPayments,
   type AsaasPayment,
 } from "@/lib/billing/asaas/subscriptions";
@@ -48,19 +54,10 @@ import {
   referencePeriodOf,
   subscriptionExternalReference,
 } from "@/modules/billing/asaas-mapping";
+import { chargeStatusFromAsaas } from "@/modules/billing/billing-state";
+import { syncModuleSubscription } from "@/lib/billing/sync";
 
-/**
- * Erro de regra de negócio do checkout (HTTP 4xx).
- */
-export class BillingError extends Error {
-  constructor(
-    message: string,
-    public readonly httpStatus: number
-  ) {
-    super(message);
-    this.name = "BillingError";
-  }
-}
+export { BillingError };
 
 export interface CheckoutResult {
   /** Link da fatura hospedada no Asaas (Pix, boleto ou cartão). */
@@ -139,24 +136,43 @@ export async function startCheckout(
     subscription = inserted;
   }
 
-  // 3. Assinatura pendente já criada: devolve a fatura em aberto.
+  // 3. Assinatura já criada no provedor: reaproveita a fatura em aberto (pendente ou vencida). Se a
+  //    assinatura ficou vazia (sem fatura e sem pagamento, ex.: cobrança removida no painel do
+  //    Asaas), descarta e recria. Se já foi paga, apenas atualiza o acesso.
   if (subscription.external_subscription_id && subscription.status !== "canceled") {
-    const pending = await listAsaasSubscriptionPayments(
-      callCtx,
-      subscription.external_subscription_id,
-      "PENDING"
+    const providerSubscriptionId: string = subscription.external_subscription_id;
+    const listed = await listAsaasSubscriptionPayments(callCtx, providerSubscriptionId);
+    const payments = listed.data.data ?? [];
+
+    const open = payments.find(
+      (payment) => payment.status === "PENDING" || payment.status === "OVERDUE"
     );
-    const open = pending.data.data?.[0] ?? null;
 
-    return {
-      invoiceUrl: open?.invoiceUrl ?? null,
-      dueDate: open?.dueDate ?? null,
-      amountCents: open?.value !== undefined ? reaisToCents(open.value) : plan.priceCents,
-      planName: plan.name,
-      reused: true,
-    };
+    if (open) {
+      return {
+        invoiceUrl: open.invoiceUrl ?? null,
+        dueDate: open.dueDate ?? null,
+        amountCents: open.value !== undefined ? reaisToCents(open.value) : plan.priceCents,
+        planName: plan.name,
+        reused: true,
+      };
+    }
+
+    const alreadyPaid = payments.some(
+      (payment) => chargeStatusFromAsaas(payment.status, payment.deleted) === "confirmed"
+    );
+
+    if (alreadyPaid) {
+      await syncModuleSubscription(ctx.organizationId, moduleSlug, ctx.user.id);
+      throw new BillingError(
+        "O pagamento desta assinatura já foi confirmado. Atualizamos o seu acesso.",
+        409
+      );
+    }
+
+    await discardEmptySubscription(admin, callCtx, subscription.id, providerSubscriptionId);
+    subscription = { ...subscription, external_subscription_id: null, status: "inactive" };
   }
-
   // 4. Cliente (grupo GenteSync) e assinatura no Asaas.
   const { data: profile, error: profileError } = await admin
     .from("organizations")
@@ -225,4 +241,40 @@ export async function startCheckout(
     planName: plan.name,
     reused: false,
   };
+}
+
+/**
+ * Descarta uma assinatura que não tem fatura em aberto nem pagamento: remove no provedor (404 =
+ * já removida), cancela no razão as cobranças ainda esperadas e libera a linha local para uma
+ * nova assinatura.
+ */
+async function discardEmptySubscription(
+  admin: SupabaseClient,
+  callCtx: AsaasCallContext,
+  localSubscriptionId: string,
+  providerSubscriptionId: string
+): Promise<void> {
+  try {
+    await deleteAsaasSubscription(callCtx, providerSubscriptionId);
+  } catch (error) {
+    if (!(error instanceof AsaasError && error.status === 404)) throw error;
+  }
+
+  const { error: chargesError } = await admin
+    .from("billing_expected_charges")
+    .update({
+      status: "canceled",
+      notes: "ASSINATURA_DESCARTADA: sem fatura em aberto nem pagamento no provedor.",
+    })
+    .eq("subscription_id", localSubscriptionId)
+    .in("status", ["expected", "overdue"]);
+
+  if (chargesError) throw chargesError;
+
+  const { error } = await admin
+    .from("module_subscriptions")
+    .update({ external_subscription_id: null, status: "inactive" })
+    .eq("id", localSubscriptionId);
+
+  if (error) throw error;
 }
