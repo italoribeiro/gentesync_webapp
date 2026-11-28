@@ -8,14 +8,15 @@
  * VERSÃO:  1.0.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
- * Cliente HTTP tipado da tela `/billing`: consulta o resumo de cobrança e inicia o checkout.
+ * Cliente HTTP tipado da tela `/billing`: resumo de cobrança, checkout e verificação de pagamento.
  *
  * CORRELAÇÕES ARQUITETURAIS:
- * - Consome: `/api/billing/summary` e `/api/billing/checkout`
+ * - Consome: `/api/billing/summary`, `/api/billing/checkout` e `/api/billing/sync`
  * - Consumido por: `src/app/(dashboard)/billing/page.tsx`
  *
  * CHANGELOG:
  * - [28/11/2026] v1.0.0: Criação do serviço de cobrança.
+ * - [28/11/2026] v1.0.1: Adicionada a verificação de pagamento (sincronização manual).
  * =========================================================================================
  */
 
@@ -91,4 +92,27 @@ export async function requestCheckout(): Promise<CheckoutResponse> {
   }
 
   return payload as CheckoutResponse;
+}
+
+export interface SyncResponse {
+  skipped: boolean;
+  chargesSynced: number;
+  statusBefore: string;
+  statusAfter: string;
+  subscriptionChanged: boolean;
+}
+
+/**
+ * Consulta o provedor e corrige o estado local da assinatura e das cobranças (chamada
+ * automaticamente pela tela enquanto o pagamento está pendente).
+ */
+export async function requestBillingSync(): Promise<SyncResponse> {
+  const response = await fetch("/api/billing/sync", { method: "POST" });
+  const payload = await response.json();
+
+  if (!response.ok) {
+    throw new Error(payload.mensagem || "Não foi possível verificar o pagamento.");
+  }
+
+  return payload as SyncResponse;
 }

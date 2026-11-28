@@ -64,7 +64,9 @@ export function getAsaasConfig(): { baseUrl: string; apiKey: string } {
 export interface AsaasCallContext {
   organizationId: string;
   moduleSlug: string;
-  requestedBy: string;
+  /** Usuário que originou a chamada; 
+ull em rotinas automáticas. */
+  requestedBy: string | null;
 }
 
 /**

@@ -19,6 +19,7 @@
  *
  * CHANGELOG:
  * - [28/11/2026] v1.0.0: Criação (assinatura mensal e listagem de cobranças).
+ * - [28/11/2026] v1.0.1: Consulta de assinatura e campos extras de cobrança (para webhook e sincronização).
  * =========================================================================================
  */
 
@@ -27,6 +28,7 @@ import { asaasRequest, type AsaasCallContext } from "./client";
 export interface AsaasSubscription {
   id: string;
   status?: string;
+  deleted?: boolean;
   value?: number;
   nextDueDate?: string;
 }
@@ -37,6 +39,10 @@ export interface AsaasPayment {
   value?: number;
   dueDate?: string;
   invoiceUrl?: string;
+  deleted?: boolean;
+  paymentDate?: string | null;
+  confirmedDate?: string | null;
+  subscription?: string | null;
 }
 
 interface AsaasList<T> {
@@ -79,6 +85,17 @@ export async function createAsaasSubscription(
 }
 
 /**
+ * Consulta uma assinatura (status ACTIVE, INACTIVE ou EXPIRED).
+ */
+export async function getAsaasSubscription(ctx: AsaasCallContext, subscriptionId: string) {
+  return asaasRequest<AsaasSubscription>(ctx, {
+    operation: "subscription.get",
+    method: "GET",
+    path: `/subscriptions/${encodeURIComponent(subscriptionId)}`,
+  });
+}
+
+/**
  * Lista as cobranças de uma assinatura (a primeira é gerada na criação).
  *
  * @param status Filtro opcional, ex.: `PENDING`
@@ -88,7 +105,7 @@ export async function listAsaasSubscriptionPayments(
   subscriptionId: string,
   status?: string
 ) {
-  const query = status ? `?status=${encodeURIComponent(status)}` : "";
+  const query = status ? `?status=${encodeURIComponent(status)}&limit=100` : "?limit=100";
 
   return asaasRequest<AsaasList<AsaasPayment>>(ctx, {
     operation: "subscription.payments.list",

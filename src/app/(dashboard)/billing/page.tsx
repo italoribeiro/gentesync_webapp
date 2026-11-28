@@ -7,17 +7,18 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    28/11/2026
- * VERSÃO:  2.0.0
+ * VERSÃO:  2.1.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Exibe o plano do módulo Coparticipação (definido pela faixa de funcionários da empresa), o
  * estado de acesso (carga gratuita, assinatura, carência ou bloqueio) e as cobranças. O botão de
  * pagamento chama o checkout e abre a fatura hospedada do Asaas (Pix, boleto ou cartão). Somente
- * o `owner` pode assinar. A confirmação do pagamento chega por webhook (etapa seguinte).
+ * o `owner` pode assinar. A confirmação do pagamento chega por webhook e a tela acompanha o pagamento pendente sozinha (sem etapa manual).
  *
  * CHANGELOG:
  * - [25/11/2026] v1.0.0: Criação da tela visual de assinatura e desbloqueio de módulos.
  * - [28/11/2026] v2.0.0: Integração com o checkout (Asaas), estado de acesso e cobranças.
+ * - [28/11/2026] v2.1.0: Acompanhamento automático do pagamento pendente (sem etapa manual).
  * =========================================================================================
  */
 
@@ -33,6 +34,7 @@ import {
 } from "lucide-react";
 import {
   fetchBillingSummary,
+  requestBillingSync,
   requestCheckout,
   type BillingAccessState,
   type BillingSummary,
@@ -81,6 +83,10 @@ const CHARGE_STATUS_LABELS: Record<string, string> = {
   refunded: "Estornada",
 };
 
+/** Intervalo entre conferências automáticas do pagamento (ms) e limite de tentativas. */
+const WATCH_INTERVAL_MS = 15_000;
+const MAX_WATCH_ATTEMPTS = 40;
+
 export default function BillingPage() {
   const [summary, setSummary] = useState<BillingSummary | null>(null);
   const [loading, setLoading] = useState(true);
@@ -125,6 +131,52 @@ export default function BillingPage() {
     }
   }
 
+  // Acompanhamento automático: enquanto o pagamento está pendente (ou em atraso), a tela confere
+  // com o provedor a cada poucos segundos e libera o módulo assim que o pagamento é confirmado.
+  const subscriptionStatus = summary?.subscription?.status;
+  const watchPayment =
+    Boolean(summary?.canManageBilling) &&
+    Boolean(summary?.subscription?.hasProviderSubscription) &&
+    (subscriptionStatus === "pending" || subscriptionStatus === "past_due");
+
+  useEffect(() => {
+    if (!watchPayment) return;
+
+    let cancelled = false;
+    let attempts = 0;
+
+    async function check() {
+      if (cancelled || document.visibilityState !== "visible") return;
+      attempts += 1;
+
+      try {
+        const result = await requestBillingSync();
+        const fresh = await fetchBillingSummary();
+        if (cancelled) return;
+
+        setSummary(fresh);
+        if (result.subscriptionChanged && fresh.subscription?.status === "active") {
+          setNotice("Pagamento confirmado! O módulo foi liberado.");
+        }
+      } catch {
+        // Silencioso: uma nova tentativa ocorre no próximo ciclo.
+      }
+    }
+
+    void check();
+    const timer = setInterval(() => {
+      if (attempts >= MAX_WATCH_ATTEMPTS) {
+        clearInterval(timer);
+        return;
+      }
+      void check();
+    }, WATCH_INTERVAL_MS);
+
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [watchPayment]);
   if (loading) {
     return <div className="text-sm text-slate-500">Carregando dados de cobrança...</div>;
   }
@@ -241,7 +293,7 @@ export default function BillingPage() {
             {isActive
               ? "Sua assinatura está em vigor."
               : awaitingPayment
-                ? "Aguardando a confirmação do pagamento. O módulo é liberado assim que o pagamento for confirmado."
+                ? "Aguardando a confirmação do pagamento. Esta página acompanha automaticamente e libera o módulo assim que for confirmado."
                 : "Escolha Pix, boleto ou cartão na fatura do Asaas."}
           </p>
 
