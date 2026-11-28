@@ -151,3 +151,37 @@
 3. **Tailwind CSS v4:** Utilizar apenas classes canônicas da v4 (sem sintaxes legadas da v3).
 4. **Build Gate:** Nenhum commit deve ser enviado à branch principal sem aprovação limpa em `npm run build`.
 
+
+
+## rascunho TO DO LIST
+1. GlbConsSqlData - Inserir as consultas SQL de forma dinamica no RM no setup 28-11-2026
+## CURL para cadastrar a consulta
+
+curl --location 'https://rm.cloudtotvs.com.br:8051/rmsrestdataserver/rest/GlbConsSqlData' \
+--header 'CODCOLIGADA: 7' \
+--header 'CODSISTEMA: P' \
+--header 'CODUSUARIO: webservice.FLUIG.CE' \
+--data '
+{
+       
+        "CODCOLIGADA": 7,
+        "APLICACAO": "G",
+        "CODSENTENCA": "IR_SAU_3",
+        "TITULO": "DEPENDENTES E FUNCIONARIOS COPARTICIPACAO",
+        "SENTENCA": "SELECT TOP 1 \n       CODCOLIGADA,\n       CHAPA,\n       NRODEPEND,\n       NOME,\n       CPF,\n       CODSITUACAO,\n       TIPO_BENEFICIARIO\nFROM   (\n        SELECT PFUNC.CODCOLIGADA,\n               PFUNC.CHAPA,\n               0 AS NRODEPEND,\n               SUBSTRING(PPESSOA.NOME, 1, 100) AS NOME,\n               PPESSOA.CPF,\n               PFUNC.CODSITUACAO,\n               '\''T'\'' AS TIPO_BENEFICIARIO,\n               PFUNC.DATAADMISSAO\n        FROM   PFUNC (NOLOCK)\n        INNER JOIN PPESSOA (NOLOCK) ON PFUNC.CODPESSOA = PPESSOA.CODIGO\n        \n        UNION ALL\n        \n        -- 2. DEPENDENTES: Busca na PFDEPEND e herda situação da PFUNC\n        SELECT PFDEPEND.CODCOLIGADA,\n               PFDEPEND.CHAPA,\n               PFDEPEND.NRODEPEND,\n               SUBSTRING(PFDEPEND.NOME, 1, 100) AS NOME,\n               PFDEPEND.CPF,\n               PFUNC.CODSITUACAO,\n               '\''D'\'' AS TIPO_BENEFICIARIO,\n               PFUNC.DATAADMISSAO\n        FROM   PFDEPEND (NOLOCK)\n        INNER JOIN PFUNC (NOLOCK) \n                ON PFDEPEND.CODCOLIGADA = PFUNC.CODCOLIGADA \n               AND PFDEPEND.CHAPA = PFUNC.CHAPA\n       ) AS TB_LOOKUP\nWHERE  (\n   \n         :CHAPA IS NOT NULL \n         AND :CHAPA <> '\'''\'' \n         AND :CHAPA <> '\''%'\''\n         AND TB_LOOKUP.CHAPA = :CHAPA\n         AND :NOME IS NOT NULL \n         AND :NOME <> '\'''\'' \n         AND :NOME <> '\''%'\''\n         AND TB_LOOKUP.NOME LIKE '\''%'\'' + REPLACE(:NOME, '\''%'\'', '\'''\'') + '\''%'\''\n       )\n       OR \n       (\n  \n         :CHAPA IS NOT NULL \n         AND :CHAPA <> '\'''\'' \n         AND :CHAPA <> '\''%'\''\n         AND TB_LOOKUP.CHAPA = :CHAPA\n         AND (:NOME IS NULL OR :NOME = '\'''\'' OR :NOME = '\''%'\'')\n         AND TB_LOOKUP.NRODEPEND = 0\n       )\n\nORDER BY \n       CASE WHEN TB_LOOKUP.CODSITUACAO = '\''D'\'' THEN 2 ELSE 1 END ASC,\n       TB_LOOKUP.DATAADMISSAO DESC,\n       TB_LOOKUP.NRODEPEND ASC",
+       
+        "DISPONIVELFILTRO": 1,
+        "DISPONIVELRELATORIO": 1,
+        "DISPONIVELVISAO": 1,
+        "DISPONIVELMENU": 0,
+        "SEMSEGCOLUNAS": 0,
+        "SEMSEGESTENDIDA": 0,
+       
+        "VERSAO": null,
+        "NOMESISTEMA": null,
+        "GConsSqlCampos": [],
+		"GConsSqlStoredProcs": [],
+        "GConsSqlParams": []
+}'
+
+2. Mudar o setup do app para lista dinamica ou retornar a lista de servicos disponiveis
