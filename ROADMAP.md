@@ -25,19 +25,41 @@
 
 ---
 
-## Sprint 1 — Monetização, Billing & Planos (G1, G2, G3)
+## Sprint 1 — Monetização, Billing & Planos (Em andamento)
 
-**Objetivo:** Conectar o gateway de pagamento à tela `/billing`, automatizar a ativação/bloqueio de contas via webhook e suportar múltiplos níveis de plano no motor de Entitlements.
+**Objetivo:** Conectar o gateway de pagamento à tela `/billing`, automatizar a ativação/bloqueio de contas por webhook e reconciliação automática, e controlar o acesso por módulo (inclui a carga gratuita).
+
+### Decisões tomadas (28/11/2026)
+- **Gateway:** **Asaas** (sandbox em uso). Todo o código do provedor fica isolado em `src/lib/billing/asaas/` e as colunas são neutras (`provider`, `external_*`), para permitir uma troca futura.
+- **Cliente no provedor:** cada **empresa** (organização/CNPJ) é um cliente no Asaas, agrupado em **"GenteSync"** (`groupName`). Referências externas com prefixo `gentesync:` (a conta Asaas é compartilhada com outro produto).
+- **Assinatura por organização e por módulo** (`module_subscriptions`); uma empresa pode contratar vários módulos.
+- **Plano pela faixa de funcionários** do cadastro da empresa (não pelos nomes G1/G2/G3). Preços atuais são **fictícios**.
+- **Carga gratuita:** uma fatura processada de ponta a ponta, até o envio ao RM. Depois disso, o agente exige plano; Dashboard, Histórico e Billing ficam em leitura; Conexão RM e Equipe seguem livres.
+- **Carência** e demais parâmetros ficam em `billing_settings` (hoje 5 dias, provisório), a serem administrados por uma futura tela de administrador do sistema.
+- **Sem etapas manuais:** a confirmação de pagamento chega por webhook; a tela e uma rotina agendada corrigem qualquer perda.
 
 ### Entregas Técnicas
-- [ ] **Definição de Gateway & Planos:** Escolher gateway (Asaas, Stripe, Pagar.me ou Mercado Pago) e configurar produtos/assinaturas **G1**, **G2** e **G3**
-- [ ] **Checkout & Portal de Faturas (`/billing`):** Substituir o placeholder visual por checkout real (Pix, Boleto e Cartão de Crédito recorrente)
-- [ ] **Webhook de Assinatura (`/api/webhooks/billing`):** Atualizar automaticamente `organizations.subscription_status` (`active`, `past_due`, `canceled`) e gravar evento em `audit_logs`
-- [ ] **Evolução de `entitlements.ts`:** Adicionar limites por plano (quantidade de coligadas, número de operadores/visualizadores e módulos contratados)
+- [x] **Gateway & modelo de dados (migration 004):** `employee_ranges`, `plans`, `module_subscriptions`, `billing_settings`, `billing_events`, `billing_provider_requests` (auditoria imutável do que enviamos ao provedor) e `billing_expected_charges` (razão do que esperamos receber, para batimento de contas)
+- [x] **Hardening de segurança (migration 003):** remoção de políticas de RLS permissivas em `organizations` e `organization_members`
+- [x] **Acesso por módulo + carga gratuita:** `module-access.ts`, `subscription-guard.ts`, `claim_free_load`, guardas de página e de API (HTTP 402)
+- [x] **Execuções (`agent_runs`):** upload registra a carga; etapas atualizam status e contadores; Dashboard e Histórico passam a ler `agent_runs`
+- [x] **Checkout (`/billing` + `POST /api/billing/checkout`):** assinatura mensal; o pagador escolhe Pix, boleto ou cartão na fatura hospedada do Asaas
+- [x] **Webhook (`/api/webhooks/billing`):** token, idempotência, regras monotônicas e eventos de terceiros ignorados
+- [x] **Reconciliação automática:** acompanhamento pela tela, rotina agendada diária e política por prioridade que escala com o número de clientes
+- [-] **Cadastro do webhook no Asaas:** script pronto (`scripts/register-asaas-webhook.mjs`); depende das variáveis `ASAAS_WEBHOOK_TOKEN` e `CRON_SECRET` na Vercel
+- [ ] **Teste de pagamento ponta a ponta no sandbox** (fatura de teste aberta; aguarda o webhook cadastrado)
+- [ ] **Preços reais dos planos** (hoje fictícios) e revisão da faixa de funcionários (autodeclarada; futura conferência pela contagem real do RM)
+- [ ] **Tela de administrador do sistema:** `billing_settings` (carência etc.), planos e preços
+- [ ] **Limites por plano** em `entitlements.ts` (coligadas, operadores/visualizadores, módulos)
+- [ ] **Política de estorno e chargeback:** hoje apenas o razão de cobranças é atualizado; falta definir o efeito no acesso
+- [ ] **Asaas de produção** (`ASAAS_API_URL`/`ASAAS_API_KEY`) e emissão de NFS-e
+- [ ] **Validar telefone no cadastro da empresa** (o Asaas recusa o cadastro do cliente com telefone inválido)
+- [ ] **APIs devolverem 401** (hoje 500) quando o usuário não está autenticado
 
 ### Critérios de Aceite
-- Pagamento confirmado libera imediatamente os módulos bloqueados sem intervenção manual no banco.
-- Inadimplência após período de carência bloqueia os módulos operacionais mantendo acesso somente leitura ao Dashboard e `/billing`.
+- Pagamento confirmado libera os módulos sem intervenção manual no banco (webhook em segundos; tela a cada 15 s; rotina diária como rede de segurança).
+- Inadimplência além da carência bloqueia os agentes e mantém leitura do Dashboard, do Histórico e do Billing.
+- Todo envio ao provedor fica auditado e é possível comparar o esperado com o recebido (`billing_expected_charges`).
 
 ---
 
@@ -62,9 +84,9 @@
 **Objetivo:** Reorganizar o menu e o código para suportar múltiplas operadoras de saúde sob o módulo-pai **Coparticipação** e concluir a blindagem visual do perfil `viewer`.
 
 ### Entregas Técnicas
-- [ ] **Menu Hierárquico Modular:** Criar pasta/grupo **Coparticipação** no `DashboardSidebar` contendo subitens para **Unimed**, **Hapvida** e espaço para **Bradesco Saúde**
+- [-] **Menu Hierárquico Modular:** Criar pasta/grupo **Coparticipação** no `DashboardSidebar` contendo subitens para **Unimed**, **Hapvida** e espaço para **Bradesco Saúde** _(agrupamento por módulo e grupo "Coparticipação" concluídos em 28/11/2026; faltam os subitens Hapvida e Bradesco Saúde)_
 - [ ] **Parser Hapvida (`src/modules/coparticipacao/hapvida/parser.ts`):** Implementar motor de Data Quality e leitura de layout da Hapvida isolado em `.ts`
-- [ ] **Blindagem Total do Visualizador (`viewer`):** Consumir `/api/auth/permissions` em todas as telas de agentes para ocultar botões de mutação (*Upload*, *Auditoria*, *Enviar ao RM* e *Estorno*)
+- [-] **Blindagem Total do Visualizador (`viewer`):** Consumir `/api/auth/permissions` em todas as telas de agentes para ocultar botões de mutação (*Upload*, *Auditoria*, *Enviar ao RM* e *Estorno*) _(as APIs `/api/agents/unimed/*` já exigem `agent:execute`/`agent:panic` desde 28/11/2026; falta ocultar os botões na UI)_
 - [ ] **Normalização de Cabeçalhos TopSaúde:** Garantir `.trim().toUpperCase()` em todos os parsers para tolerar espaços invisíveis em planilhas de operadoras
 
 ### Critérios de Aceite
@@ -150,6 +172,9 @@
 2. **JSDoc Obrigatório:** Todo arquivo criado ou alterado deve manter cabeçalho completo com versão, regra de negócio, correlações arquiteturais e changelog.
 3. **Tailwind CSS v4:** Utilizar apenas classes canônicas da v4 (sem sintaxes legadas da v3).
 4. **Build Gate:** Nenhum commit deve ser enviado à branch principal sem aprovação limpa em `npm run build`.
+5. **Tag de retorno:** antes de mudanças grandes, criar uma tag (ex.: `pre-billing-2026-11-28`) para permitir voltar à versão estável.
+6. **Documentação viva:** toda mudança relevante atualiza o [CHANGELOG.md](./CHANGELOG.md) e o [CONTEXTO_PROJETO.md](./CONTEXTO_PROJETO.md) (fonte da verdade para humanos e IAs).
+7. **Segredos e dados reais:** nunca commitar chaves, tokens nem planilhas com dados pessoais ou de saúde (o repositório é público).
 
 
 

@@ -1,0 +1,516 @@
+# GenteSync Enterprise SaaS — Documento Fonte da Verdade
+
+> **Propósito deste arquivo**
+> Este documento é a **fonte da verdade** do projeto para humanos e para assistentes de IA. Quem o ler do início ao
+> fim deve entender o que o sistema é, como foi construído, o que já foi feito, em que ponto exato o trabalho parou
+> e como continuar, como se tivesse participado de toda a conversa anterior.
+>
+> **Mantenha-o atualizado** a cada mudança relevante (funcionalidade, decisão, bug, configuração) e registre na seção
+> [Changelog do contexto](#19-changelog-do-contexto). Complementos: [`CHANGELOG.md`](./CHANGELOG.md) (histórico de
+> mudanças), [`ROADMAP.md`](./ROADMAP.md) (planejamento por sprints) e [`README.md`](./README.md) (visão de engenharia;
+> **parcialmente desatualizado**, veja a seção 15).
+>
+> ⚠️ **O repositório é público.** Nunca escreva neste arquivo (nem em nenhum outro) chaves, tokens, senhas, e-mails
+> pessoais ou dados reais de clientes.
+
+**Última atualização do contexto:** 28/11/2026 — commit `7948160` na `main` + correção de `agent_runs` (veja a seção 6 e o CHANGELOG).
+
+---
+
+## 0. Leia primeiro (regras de ouro para quem continua o trabalho)
+
+1. **Next.js 16 não é o Next que você conhece.** O `AGENTS.md` manda ler `node_modules/next/dist/docs/` antes de
+   escrever código. O projeto usa **Cache Components** e **Partial Prefetching** (seção 4). Ler hora (`new Date()`,
+   `Date.now()`) durante o render sem `await io()` gera o alerta "Blocking Route".
+2. **Fale em português** com o usuário. Ele prefere respostas diretas, sem jargão, e decisões explicadas.
+3. **Nada de passos manuais recorrentes.** O usuário rejeitou botões de "verificação manual": prefere automação
+   (webhook, rotina agendada, acompanhamento pela tela). Projete para escalar para muitos clientes.
+4. **Antes de mudanças grandes:** criar uma **tag** de retorno. Um **commit único** por etapa. **Pergunte antes de
+   dar push** (o push na `main` publica na Vercel automaticamente).
+5. **Build Gate:** nunca enviar à `main` sem `next build` limpo (seção 14 explica como rodar sem atrapalhar o servidor
+   de desenvolvimento).
+6. **Banco de produção é o único banco** (não existe banco de desenvolvimento). Hoje os dados são de teste, mas
+   mudanças de schema devem ser **aditivas**, testadas com *dry-run* (transação que termina em erro proposital) e só
+   então aplicadas.
+7. **Token de escrita do Supabase** (`SUPABASE_ACCESS_TOKEN` no `.env.local`): foi concedido só para as migrations
+   aprovadas pelo usuário. **Avise antes de qualquer outra escrita no banco.** Recomendar revogação ao final.
+8. **Nunca commitar** `.env*`, segredos nem planilhas com dados reais de pessoas (o repositório é público). A
+   `UNIMED_planilha_modelo.xlsx` da raiz **é versionada porque o usuário confirmou que são apenas dados de teste**;
+   qualquer outra planilha só entra no git com essa mesma confirmação.
+9. **Cabeçalho JSDoc obrigatório** em todo arquivo (seção 13) e **regra de negócio só em `.ts`** (`src/modules`,
+   `src/lib`); `.tsx` só apresentação.
+10. **Teste de verdade:** o usuário valoriza validação com dados reais (sandbox do Asaas, empresa de teste), não só
+    compilação.
+
+---
+
+## 1. O que é o projeto
+
+**GenteSync** é um SaaS B2B multi-tenant que automatiza rotinas de RH/Departamento Pessoal para empresas que usam o
+**TOTVS RM (RM Labore)**. Opera 100% em nuvem (sem instalador local) e é **modular**: uma conexão segura com o ERP e
+uma camada única de governança (RBAC + acesso por módulo) servem a vários módulos/agentes.
+
+O primeiro módulo em produção é **Coparticipação** (agente **Unimed**): pega a planilha de coparticipação da Unimed,
+cruza cada pessoa com o cadastro do RM pelo CPF/chapa, grava no **Histórico de Assistência à Saúde** e lança o valor
+como desconto na **folha** (envelope de pagamento `PFMOVTEMP`). Há reversão ("botão de pânico").
+
+### Origem
+O produto nasceu como um componente **Java (WAR) embarcado no TOTVS Fluig**, repositório
+`C:\git_gentesync\gentesync` (documento `CONTEXTO_PROJETO.md` desse projeto). Decidiu-se oferecê-lo **como serviço**
+(SaaS) neste repositório (`C:\git_gentesync\gentesync_webapp`). A lógica dos 4 passos do Java foi portada para
+TypeScript (seção 18).
+
+### Modelo de negócio (decisões vigentes)
+- Cobrança por **assinatura mensal por módulo**, definida pela **faixa de funcionários** da empresa.
+- **Uma carga gratuita** por módulo (uma fatura processada até o envio ao RM); depois exige plano.
+- Provedor de pagamento: **Asaas** (sandbox hoje), isolado para permitir troca.
+- Cada **empresa (CNPJ)** é um cliente no Asaas, agrupado em **"GenteSync"**.
+
+---
+
+## 2. Estado atual (snapshot em 28/11/2026)
+
+| Área | Situação |
+| :--- | :--- |
+| Autenticação, onboarding empresarial (CNPJ/CEP via BrasilAPI), RBAC, equipe | ✅ Pronto |
+| Agente Unimed (upload → auditoria → histórico → envelope → reversão), em lotes | ✅ Pronto |
+| Menu agrupado por módulo | ✅ Pronto |
+| Acesso por módulo + carga gratuita (telas e APIs) | ✅ Pronto, testado com empresa de teste |
+| `agent_runs` + Dashboard/Histórico lendo `agent_runs` | ✅ Pronto |
+| Hardening de RLS (migration 003) e modelo de billing (migration 004) | ✅ Aplicadas no banco |
+| Checkout Asaas (cliente no grupo, assinatura, fatura hospedada) | ✅ Pronto, testado no sandbox |
+| Webhook `/api/webhooks/billing` + reconciliação automática (tela + cron) | ✅ Código pronto, testado localmente |
+| Deploy na Vercel (`https://gentesync.vercel.app`) | ✅ No ar com o commit `7948160` |
+| **Variáveis `ASAAS_WEBHOOK_TOKEN` e `CRON_SECRET` na Vercel** | ❌ **Faltam** (webhook responde 401 e cron 503) |
+| **Webhook cadastrado no Asaas** | ❌ Pendente (script pronto, depende da linha acima) |
+| Teste de pagamento ponta a ponta (fatura de teste aberta) | ❌ Pendente |
+| Preços reais, tela de administrador de billing, limites por plano, estorno/chargeback, Asaas produção, NFS-e | ❌ Backlog |
+
+### Onde o trabalho parou
+O último passo foi o **envio do commit `7948160`** (webhook + reconciliação). O site respondeu, as rotas novas existem,
+mas a Vercel ainda **não tem `ASAAS_WEBHOOK_TOKEN` nem `CRON_SECRET`**. O usuário fornecerá/cadastrará essas
+variáveis. Em seguida: **redeploy → rodar `scripts/register-asaas-webhook.mjs --apply` → pagar a fatura de teste no
+sandbox → conferir a liberação automática** (seção 16).
+
+---
+
+## 3. Ambientes e acessos (sem segredos)
+
+| Item | Valor / observação |
+| :--- | :--- |
+| Repositório | `https://github.com/italoribeiro/gentesync_webapp` (**público**), branch `main` |
+| Produção | `https://gentesync.vercel.app/` — a Vercel publica a cada push na `main` |
+| Supabase | **Um único projeto** (produção = desenvolvimento). Dados atuais são de teste |
+| Asaas | **Sandbox** (`https://api-sandbox.asaas.com`). Conta **compartilhada** com outro produto do Italo (assinaturas "Ekonomi Premium" e 2 webhooks dele): nunca tocar no que não tem prefixo `gentesync:` |
+| Node | **22.23.4** via nvm-windows (`nvm use 22.23.4`); as libs `@supabase/*` exigem Node ≥ 22 |
+| Servidor local | `npm run dev` em `http://localhost:3000` (iniciado pelo usuário) |
+| Git local → remoto | `origin` é HTTPS e **não autentica em terminal sem TTY**. Envie com a URL SSH: `git push git@github.com:italoribeiro/gentesync_webapp.git main` (a chave SSH do usuário autentica como colaborador) |
+
+### Variáveis de ambiente (nomes; valores ficam no `.env.local` e na Vercel)
+
+| Variável | Uso |
+| :--- | :--- |
+| `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Cliente Supabase (navegador e SSR) |
+| `SUPABASE_SERVICE_ROLE_KEY` | Client admin (somente servidor; ignora RLS) |
+| `ENCRYPTION_KEY` | AES-256-GCM (64 hex) das senhas do RM. **Deve ser a mesma** em todos os ambientes, pois o banco é um só |
+| `ASAAS_API_URL` | `https://api-sandbox.asaas.com` (produção: `https://api.asaas.com`). O código valida o host |
+| `ASAAS_API_KEY` | Chave de API. **Começa com `$`**: no `.env.local` escreva `\$aact_...` (o Next expande `$`); na Vercel, **sem** a barra |
+| `ASAAS_WEBHOOK_TOKEN` | Valor enviado pelo Asaas no header `asaas-access-token`; 32–255 caracteres |
+| `CRON_SECRET` | Segredo do cron (a Vercel o envia como `Authorization: Bearer`). Sem ele a rota responde 503 |
+| `GEMINI_API_KEY` | Vazia e **não usada** (reservada ao Sprint 6) |
+| `SUPABASE_ACCESS_TOKEN` | **Só ferramentas locais** (Management API para migrations). Nunca vai para a Vercel. Recomendar revogação |
+
+---
+
+## 4. Stack e particularidades do Next 16
+
+- **Next.js 16.4.6** (App Router, Turbopack), **React 19.3**, **TypeScript** estrito, **Tailwind CSS 4.3**,
+  **Supabase** (`@supabase/ssr`, `@supabase/supabase-js`), **zod**, **xlsx** (parser da planilha), **lucide-react**.
+- `next.config.ts`: `cacheComponents: true`, `partialPrefetching: true`.
+- **Cache Components:** qualquer acesso a dados de requisição (cookies) deve ficar dentro de `<Suspense>`. Ler a hora
+  durante o render exige `await io()` (import de `next/cache`). Por isso `createClient()` (`lib/supabase/server.ts`) e
+  `loadModuleAccess()` chamam `await io()`, e `evaluateModuleAccess` recebe `now` como parâmetro **obrigatório**
+  (nunca `new Date()` como valor padrão).
+- `maxDuration` em rota de API continua válido (usado no cron).
+- Não há `middleware`/`proxy`: a proteção é feita por guardas nos layouts e nas rotas.
+- Rotas autenticadas por cookie da Supabase; para testar rotas protegidas por script, monte o cookie
+  `sb-<ref>-auth-token` com `base64-` + base64url da sessão (dividido em pedaços de 3180 caracteres).
+
+---
+
+## 5. Estrutura do código
+
+```
+src/
+├── app/
+│   ├── (auth)/login/                 # Login e criação de conta
+│   ├── (dashboard)/                  # Shell autenticado (layout.tsx: sessão, onboarding, menu, cadeado por módulo)
+│   │   ├── dashboard/                # KPIs (lê agent_runs)
+│   │   ├── agents/                   # layout.tsx = guarda de módulo (redireciona p/ /billing se bloqueado)
+│   │   │   └── unimed-copart/        # Agente Unimed (page + components)
+│   │   ├── history/                  # Histórico de cargas (leitura; sem guarda de assinatura)
+│   │   ├── billing/                  # Plano, estado de acesso, checkout, cobranças (acompanha pagamento sozinha)
+│   │   └── settings/{rm,team}/       # Conexão RM e Equipe (só RBAC; livres de assinatura)
+│   ├── onboarding/                   # Cadastro empresarial completo
+│   ├── api/
+│   │   ├── agents/unimed/            # upload, staging, audit-chunk, sync-history-chunk, sync-envelope-chunk, revert-envelope
+│   │   ├── billing/{checkout,summary,sync}/
+│   │   ├── cron/billing-sync/        # Rotina agendada (Vercel Cron)
+│   │   ├── webhooks/billing/         # Webhook do Asaas (público, autenticado por token)
+│   │   ├── dashboard/summary/  auth/permissions/  onboarding/  settings/{rm,rm/test,team}/
+│   └── page.tsx robots.ts sitemap.ts manifest.ts layout.tsx   # Landing + SEO
+├── components/dashboard-sidebar.tsx  # Menu retrátil, agrupado por módulo, com cadeado
+├── lib/
+│   ├── supabase/{client,server,admin}.ts   # server.ts: createClient (com io()) e getActiveOrgContext
+│   ├── rbac.ts rbac-guard.ts               # Papéis e permissões
+│   ├── subscription-guard.ts               # Acesso por módulo: loadModuleAccess, requireModuleAccess,
+│   │                                       #   guardAgentOperation, finalizeFreeLoadIfDone, guardErrorResponse
+│   ├── agent-runs.ts                       # agent_runs: registerUploadRun, refreshAgentRunStatus, deleteAgentRun
+│   ├── audit-log.ts crypto.ts
+│   ├── rm/{client,lookup,health-history,pay-envelope}.ts   # SDK do TOTVS RM (portado do Java)
+│   └── billing/
+│       ├── asaas/{client,customers,subscriptions}.ts       # TODO o código específico do Asaas
+│       ├── plans.ts checkout.ts charges.ts webhook.ts sync.ts reconcile.ts
+├── modules/                          # Regras de negócio PURAS (sem I/O) — testáveis
+│   ├── billing/{module-access,billing-state,asaas-mapping,reconcile-policy,entitlements}.ts
+│   ├── navigation/module-registry.ts # Módulos e itens de menu como dados
+│   ├── unimed/{parser,map-reduce,run-status}.ts
+│   ├── dashboard/summary.service.ts  onboarding/{validators,lookup.service}.ts  team/  auth/
+└── services/                         # Clientes HTTP tipados consumidos pela UI
+scripts/register-asaas-webhook.mjs    # Provisionamento do webhook (idempotente; --apply)
+supabase/migrations/001..004_*.sql    # Ver seção 6
+vercel.json                           # Cron diário
+```
+
+---
+
+## 6. Banco de dados (Supabase / Postgres)
+
+### Migrations (aplicadas manualmente, nesta ordem)
+- `001_initial_gentesync.sql`: `organizations`, `organization_members`, `rm_connections`, `unimed_staging`, RLS e
+  `user_organization_ids()`. **O arquivo também contém, colado no fim, o conteúdo que deveria ser da 002.**
+- `002_saas_onboarding_runs.sql`: **arquivo vazio** (0 bytes). Seu conteúdo (`agent_runs`, `subscription_status`,
+  `trial_ends_at`, `create_tenant_for_user`) está dentro da 001.
+- `003_security_hardening.sql`: remove `authenticated_insert_organizations` e `authenticated_insert_own_membership`.
+- `004_billing_foundation.sql`: tabelas de billing, triggers de imutabilidade, RLS e `claim_free_load`.
+- **Há *drift*:** o banco real tem colunas/tabelas/funções que nenhum arquivo cria (`audit_logs`, vários campos de
+  `organizations` como `cep`/`faixa_funcionarios`, colunas legadas de `unimed_staging`, RPCs de equipe). Para ver o
+  schema real, consulte o banco (Management API ou OpenAPI do PostgREST), não só as migrations.
+
+### Tabelas
+| Tabela | Observações |
+| :--- | :--- |
+| `organizations` | Empresa: `name`, `cnpj` (único), endereço, contatos, `admin_*`, `qtd_coligadas`, `operadoras text[]`, `faixa_funcionarios` (texto autodeclarado). Colunas **legadas e não usadas pelo app:** `plan`, `subscription_status` (o onboarding ainda grava `inactive`), `trial_ends_at` |
+| `organization_members` | `(organization_id, user_id)` PK; `role`: `owner`, `admin`, `operator`, `viewer` |
+| `rm_connections` | Uma por organização; `host_url`, `auth_user`, `encrypted_auth_pass` (AES-256-GCM), rotas, códigos de sentença/coligada, eventos (verbas) |
+| `unimed_staging` | Linhas da planilha + enriquecimento do RM + `status_integracao` 1–8, `recibo_rm`, `motivo_erro`. Colunas legadas NOT NULL com default (`history_synced`, `envelope_synced`, `status`, `batch_id`, `competence`, `amount_cents`): um *bulk insert* com chaves heterogêneas as zera para `null` e viola NOT NULL |
+| `agent_runs` | Uma linha por carga: `agent_slug`, `reference_key` (= `num_contrato`), `status`, `total_rows`, `total_amount`, `metadata` (`arquivo`, `statusCounts`...). Único por `(organization_id, agent_slug, reference_key)` |
+| `audit_logs` | Trilha de auditoria (INSERT por membro; SELECT só `owner`/`admin`). Hoje só a rota de equipe escreve nela |
+| `employee_ranges` | `code` (`ate_50`, `51_200`, `201_500`, `501_1500`, `acima_1500`) ↔ `label` (texto exato do onboarding) |
+| `plans` | Por módulo e faixa: `price_cents`, `billing_cycle`, `checkout_enabled` (false = "sob consulta"). **Preços fictícios** |
+| `module_subscriptions` | Uma por `(organization_id, module_slug)`: `status` (`inactive`, `pending`, `active`, `past_due`, `canceled`), `provider`, `external_customer_id`, `external_subscription_id`, `current_period_end`, `past_due_since`, `canceled_at`, **`free_run_id`/`free_load_claimed_at`/`free_load_completed_at`** (sem FK, de propósito: estornar a execução não devolve a carga grátis) |
+| `billing_settings` | Chave/valor editável (hoje `grace_days_past_due = 5`, provisório) |
+| `billing_events` | Webhooks recebidos; único `(provider, external_event_id)` (idempotência); `processed_at`, `processing_error` |
+| `billing_provider_requests` | **Auditoria imutável** de tudo que enviamos ao provedor (request antes do envio; resposta preenchida uma única vez; DELETE bloqueado por trigger) |
+| `billing_expected_charges` | **Razão do que esperamos receber** (batimento de contas): `expected_amount_cents`, `received_amount_cents`, `status` (`expected`, `confirmed`, `overdue`, `divergent`, `canceled`, `refunded`), `notes`. DELETE bloqueado por trigger |
+
+### Funções
+`user_organization_ids()`, `create_tenant_for_user()` (não usada pelo onboarding atual), `add_organization_member_by_email()`,
+`remove_organization_member()`, `get_organization_members_with_email()` (todas `SECURITY DEFINER`),
+`rls_auto_enable()` (*event trigger*: liga RLS em tabela nova do schema `public`), `claim_free_load(org, módulo, run)`
+(reserva atômica; só `service_role`), `set_updated_at()`, `billing_block_delete()`, `billing_provider_requests_guard()`.
+
+### RLS e privilégios (resumo pós-003/004)
+- Membros leem/escrevem (via RLS por `user_organization_ids()` ou subconsulta de membership): `rm_connections` e
+  `unimed_staging`. ⚠️ Isso permite a um `viewer` escrever direto pela API pública do Supabase, passando por cima do
+  RBAC do app (dívida técnica; as rotas que chamam o RM estão protegidas pelo guarda).
+- **`agent_runs`: o papel `authenticated` NÃO tem nenhum privilégio de tabela** (ACL real: só `Dxtm`). Existe uma política
+  de RLS `ALL`, mas sem o `GRANT` o Postgres nega antes (`permission denied for table agent_runs`). Por isso **todo
+  acesso a `agent_runs` é feito pelo servidor com a `service_role`**, sempre filtrando pela organização já validada
+  (`lib/agent-runs.ts`, `ensureAgentRunId` em `subscription-guard.ts` e `api/dashboard/summary`). Nunca leia ou
+  grave `agent_runs` com o client do usuário.
+- `organizations` e `organization_members`: **somente SELECT** para o usuário; escritas pelo servidor (`service_role`).
+- `module_subscriptions`, `plans`, `employee_ranges`: SELECT para autenticados (assinaturas só da própria organização).
+  `billing_expected_charges`: SELECT só `owner`/`admin`.
+- `billing_settings`, `billing_events`, `billing_provider_requests`: **sem acesso** para `anon`/`authenticated`.
+- **Toda escrita de billing é feita pelo servidor com a `service_role`.**
+
+---
+
+## 7. Segurança, papéis e guardas
+
+- **Papéis** (`lib/rbac.ts`): `owner` (tudo, inclui `billing:manage`), `admin` (RM, equipe, operar, pânico),
+  `operator` (`agent:execute`, `agent:view`), `viewer` (`agent:view`).
+- **Defesa em profundidade:** nenhuma restrição depende de esconder botão. Páginas usam guardas nos layouts; APIs usam
+  `guardAgentOperation` (RBAC + acesso ao módulo) e devolvem **403** (RBAC) ou **402** (módulo bloqueado, com
+  `mensagem` exibida pela UI).
+- **Webhook:** header `asaas-access-token` comparado em tempo constante; **cron:** `Authorization: Bearer CRON_SECRET`
+  em tempo constante, e **fail-closed** (sem segredo, 503).
+- **Segredos:** senha do RM cifrada (AES-256-GCM); chave de API do Asaas nunca é gravada na auditoria; o `authToken` do
+  webhook é omitido na auditoria do script de cadastro.
+- **Incidente de 28/11/2026 (corrigido):** o Dashboard, o Histórico e o agente quebraram em produção com `permission denied for table agent_runs`, porque o código novo acessava a tabela com o client do usuário e os testes só tinham usado a `service_role`. **Lição: teste sempre com uma sessão real de usuário (cookie), não só com a `service_role`.**
+- **Falha de segurança já corrigida (migration 003):** um usuário autenticado podia criar organização `active` ou
+  entrar como `owner` de qualquer organização pela API pública.
+
+---
+
+## 8. Agente Unimed (módulo Coparticipação)
+
+### Máquina de estados (`unimed_staging.status_integracao`)
+| Status | Significado | Como chega |
+| :--- | :--- | :--- |
+| 1 | A processar | Upload |
+| 2 | Válido | Auditoria achou o beneficiário no RM |
+| 3 | Alerta (demitido) | Auditoria: situação `D`. **Terminal** (não segue para histórico) |
+| 4 | Erro RM | Não localizado. **Terminal** |
+| 5 | Histórico OK | Gravado em `FopHstAssistenciaSaudeData` |
+| 6 | Erro histórico | RM recusou (disjuntor se período/folha fechada) |
+| 7 | Envelope OK | Lançado em `FopLancExternoData` (`PFMOVTEMP`); `recibo_rm` guarda a chave para reversão |
+| 8 | Erro envelope | RM recusou |
+Reversão ("botão de pânico"): DELETE no RM, 7 volta para 5.
+
+### Rotas (todas por lotes/chunks, por limite de tempo serverless)
+`POST /api/agents/unimed/upload` (Excel → staging, trava de duplicidade por contrato) · `audit-chunk` (consulta o RM,
+paralelo controlado) · `sync-history-chunk` (Map-Reduce, disjuntor) · `sync-envelope-chunk` (Map-Reduce, upsert silencioso
+POST→PUT) · `revert-envelope` · `GET/DELETE staging` (listagem e estorno do lote). O front orquestra os loops em
+`services/unimed-agent.service.ts`.
+
+### `agent_runs` e status da execução (`modules/unimed/run-status.ts`)
+Derivado das contagens por `status_integracao`, nesta ordem:
+`completed` (há 7 e nada em 1/2/5/6/8) → `error` (há 6 ou 8, **ou só status 4**) → `history_synced` (há 5 ou 7) →
+`audited` (nada em 1 e há 2 ou 3) → `uploaded`. Os contadores ficam em `agent_runs.metadata.statusCounts` e alimentam o
+Dashboard/Histórico (`modules/dashboard/summary.service.ts`): histórico gravado = status 5 e 7; envelope = 7;
+pendente = 1, 2, 5, 6, 8; "sem integração" = 3 e 4.
+
+---
+
+## 9. Acesso por módulo e carga gratuita
+
+Regras puras em `modules/billing/module-access.ts`; aplicação no servidor em `lib/subscription-guard.ts`.
+
+| Estado | Quando | Efeito |
+| :--- | :--- | :--- |
+| `free_available` | Nenhuma carga reservada | Tudo liberado, sem cadeado |
+| `free_in_progress` | Carga gratuita reservada para **uma** execução | Só ela opera; nova importação exige plano |
+| `free_consumed` | A execução reservada terminou (ou foi estornada) e não há plano | **Cadeado**; leitura |
+| `subscribed` | Assinatura `active` (ou `canceled` com período pago em curso) | Tudo liberado |
+| `past_due_grace` | `past_due` dentro da carência (`billing_settings`) | Tudo liberado |
+| `blocked` | `past_due` além da carência, ou `canceled` expirada | **Cadeado**; leitura |
+
+- **Reserva da carga gratuita:** na **primeira gravação no RM** (histórico ou envelope), via `claim_free_load` (atômica,
+  idempotente para a mesma execução). Auditoria (leitura do RM) e upload continuam livres até lá.
+- **Encerramento:** quando a execução dona não tem linhas em 2/5/6/8 e há ao menos uma em 7
+  (`finalizeFreeLoadIfDone`, chamada no fim do envelope), ou quando ela é estornada.
+- **Cadeado só no agente.** Dashboard, Histórico e Billing: leitura. **Conexão RM e Equipe: nunca bloqueadas.**
+- Menu: `module-registry.ts` (`lockWhenBlocked` por item) + `lockedModules` calculado no layout do shell.
+
+---
+
+## 10. Billing e Asaas
+
+### Plano e preço
+`organizations.faixa_funcionarios` (texto) → `employee_ranges.code` → `plans` ativo do módulo. Preços **fictícios**:
+R$ 99 (até 50), 199 (51–200), 399 (201–500), 799 (501–1.500); "acima de 1.500" é **sob consulta** (sem checkout).
+Empresa sem faixa ou com faixa desconhecida não consegue assinar (mensagem na tela). A faixa é autodeclarada.
+
+### Checkout (`lib/billing/checkout.ts`)
+1. Resolve o plano; 2. garante a linha em `module_subscriptions`; 3. se já existe assinatura pendente, **devolve a fatura em
+aberto** (sem duplicar); 4. `ensureAsaasCustomer`: busca por `externalReference=gentesync:org:<id>` e só então cria
+(`groupName: "GenteSync"`, sem duplicar mesmo após timeout; envia telefones e endereço); 5. cria a assinatura
+(`billingType: UNDEFINED`, `cycle: MONTHLY`, vencimento = hoje em São Paulo, `externalReference: gentesync:sub:<id>`);
+6. persiste os ids **imediatamente**; 7. lista as cobranças, grava a primeira em `billing_expected_charges` com o valor
+**esperado do plano**. A assinatura fica `pending`: **só o pagamento confirmado a ativa**. Apenas `owner` pode assinar.
+
+### Auditoria de chamadas (`lib/billing/asaas/client.ts`)
+Toda chamada ao Asaas grava antes em `billing_provider_requests` (operação, método, rota, payload sem credenciais,
+usuário) e depois a resposta (status, corpo, tempo, erro, id devolvido). Nunca chame o Asaas sem passar por aí.
+
+### Estado de cobrança (`modules/billing/billing-state.ts`, puro e monotônico)
+- Status Asaas → local: `RECEIVED/CONFIRMED/RECEIVED_IN_CASH` → `confirmed`; `OVERDUE` → `overdue`; `REFUNDED...` →
+  `refunded`; chargebacks → `divergent`; `deleted` → `canceled`; demais → `expected`.
+- **Monotonicidade:** `confirmed` não volta para `expected/overdue`; `refunded` não regride. Webhooks repetidos ou fora
+  de ordem são seguros.
+- Pagamento confirmado → assinatura `active`, `past_due_since = null`, `current_period_end = vencimento + 1 mês`
+  (nunca encurta). Cobrança vencida em assinatura ativa → `past_due` desde o **vencimento**. Assinatura inativa/removida
+  no Asaas → `canceled` (preserva o período pago).
+
+### Webhook (`lib/billing/webhook.ts`, rota `/api/webhooks/billing`)
+Valida o token → identifica a assinatura local pelo id do provedor (**eventos de terceiros são ignorados e nada é
+gravado**) → persiste em `billing_events` (idempotência pelo `id` do evento) → atualiza razão e assinatura → grava
+`processed_at`/`processing_error`. **Falha de processamento responde 200** (não pausar a fila do Asaas, que pausa após 15
+falhas); só falha ao *persistir* devolve 500. Eventos assinados: `PAYMENT_CREATED/UPDATED/CONFIRMED/RECEIVED/OVERDUE/
+DELETED/REFUNDED/PARTIALLY_REFUNDED/CHARGEBACK_REQUESTED`, `SUBSCRIPTION_INACTIVATED/DELETED`. Envio sequencial.
+
+### Reconciliação automática (sem passo manual; escala com o nº de clientes)
+Três camadas: **(1)** webhook; **(2)** tela `/billing` (chama `POST /api/billing/sync` a cada 15 s com a aba visível, até
+40 vezes, enquanto `pending`/`past_due`; intervalo mínimo de 10 s por assinatura no servidor); **(3)** rotina diária
+`GET /api/cron/billing-sync` → `reconcileDueSubscriptions` (lotes de 25, orçamento de 45 s). A política
+(`reconcile-policy.ts`) só confere quem precisa, por prioridade: 0 evento com falha · 1 pendente (≥1 h sem conferência e
+criada há <45 dias) · 2 em atraso · 3 ativa com renovação em ≤3 dias ou vencida · 4 ativa sem conferência há ≥7 dias.
+`canceled`/`inactive` e checkouts abandonados nunca são consultados. Cada conferência "toca" `updated_at` (fila justa).
+**Limite da Vercel Hobby:** cron só 1×/dia (expressão mais frequente **falha o deploy**); no plano Pro pode ser mais
+frequente editando o `vercel.json`.
+
+### Dados de referência do sandbox
+Grupo "GenteSync"; webhooks da conta (2) pertencem ao outro produto — **não alterar**. A API de criação de webhook
+exige `authToken` de 32–255 caracteres sem espaços e sem sequências simples.
+
+---
+
+## 11. Dados de teste e ferramentas
+
+- **Empresa de teste:** `EMPRESA TESTE CARGA GRATIS`, CNPJ fictício `11.222.333/0001-81` (válido pelo módulo 11), faixa
+  "51 a 200 funcionários" (plano R$ 199). Estado atual: fatura fictícia `TESTE-0001` (12 linhas: 10 no envelope, 1
+  demitido, 1 não localizado) já processada, ou seja, **carga gratuita consumida**; e uma assinatura Asaas **pendente**
+  com a fatura de teste aberta (`https://sandbox.asaas.com/i/0_y2n2sx9ytlv1kw`). **O login e a senha estão com o
+  usuário** (não os registre aqui). Telefones de teste seguem o padrão brasileiro `8599` + 7 dígitos.
+- **Organizações já existentes** (dados de teste do usuário): ativadas manualmente (`module_subscriptions` com
+  `provider = 'manual'`); só uma tem `rm_connections` (RM em nuvem TOTVS).
+- **Scripts auxiliares** usados na sessão ficaram em `%TEMP%` (fora do git): seed/reset da empresa de teste, e2e do
+  checkout/webhook/cron, verificações de regras puras. Podem ser recriados; a ideia é versionar em `scripts/` quando
+  fizer sentido. Já versionado: `scripts/register-asaas-webhook.mjs`.
+- **Testes das regras puras:** o projeto **não tem executor de testes**. As regras de `src/modules/**` são puras e foram
+  validadas com scripts descartáveis rodados pelo Node 22 (`node --experimental-strip-types` é padrão no 22.18+):
+  `import` direto do `.ts`, com asserts de `node:assert`. Considerar adotar Vitest (decisão pendente).
+- **Supabase Management API:** `POST https://api.supabase.com/v1/projects/<ref>/database/query` com
+  `{ query, read_only }` e o token pessoal. Um token somente leitura roda como `supabase_read_only_user`. Para *dry-run*
+  de migrations: rodar o SQL com um bloco final `raise exception` (a transação inteira é desfeita).
+
+---
+
+## 12. Fluxos de usuário (visão rápida)
+
+1. Cadastro em `/login` → `/onboarding` (CNPJ/CEP via BrasilAPI, faixa de funcionários, operadoras) → vira `owner`.
+2. Configura **Conexão TOTVS RM** (`/settings/rm`), livre de assinatura.
+3. **Carga gratuita:** importa a planilha → audita → grava histórico → envia à folha. Ao concluir, o agente ganha
+   cadeado; o histórico permanece em leitura.
+4. `/billing`: vê o plano da faixa, clica "Assinar e pagar" → abre a fatura do Asaas → paga → a tela acompanha e libera
+   o módulo sozinha (webhook em segundos; tela a cada 15 s; rotina diária).
+
+---
+
+## 13. Convenções de código e documentação
+
+- **Camadas:** regras em `.ts` (`src/modules`, `src/lib`); `.tsx` só UI. Arquivos e pastas em **kebab-case**.
+- **Cabeçalho JSDoc obrigatório** em todo arquivo: `ARQUIVO`, `CAMADA`, `PRODUTO`, `AUTOR`, `DATA`, `VERSÃO`,
+  `REGRA DE NEGÓCIO`, `CORRELAÇÕES ARQUITETURAIS`, `CHANGELOG`. Incremente a versão e acrescente a linha ao alterar.
+- **Tailwind v4** (classes canônicas v4). **Comentários e mensagens em português.**
+- **Funções puras primeiro:** a regra de negócio nasce em `src/modules/**` sem I/O e é testada isoladamente.
+- **Mensagens de commit:** `tipo: resumo` em português sem acentos, corpo descritivo. Mudança grande ⇒ tag antes.
+- **Atualizar sempre:** `CHANGELOG.md`, `ROADMAP.md` e este documento.
+
+---
+
+## 14. Armadilhas conhecidas (ambiente e ferramentas)
+
+**Windows / PowerShell 5.1**
+- Mandar script com acentos por **stdin** (`... | node -`) **corrompe os acentos** (viram `?`). Já aconteceu e danificou
+  dados da empresa de teste. Grave o script em arquivo UTF-8 sem BOM (`[IO.File]::WriteAllText(..., UTF8Encoding($false))`)
+  ou use escapes `\u00e1`.
+- O console exibe acentos quebrados ao ler arquivos, mas **os arquivos estão corretos em UTF-8**. Não "conserte".
+- Caminhos com parênteses (`src/app/(dashboard)`) exigem `Set-Location -LiteralPath`/`-LiteralPath`.
+- `[RandomNumberGenerator]::GetBytes` não existe no PS 5.1: gere segredos com `node -e "...randomBytes..."`.
+- Comandos de longa duração (`npm run dev`) são bloqueados no ambiente de agentes; peça ao usuário.
+
+**Next / ambiente**
+- Dev server às vezes serve módulo antigo logo após edição (HMR); repita ou reinicie antes de diagnosticar.
+- **Build Gate sem atrapalhar o `npm run dev`:** o Turbopack **não segue atalhos (junction)** de `node_modules`. Copie o
+  projeto para uma pasta temporária **com `node_modules` copiado de verdade** (`robocopy`, ~490 MB, **não exclua** a pasta
+  `src/lib/supabase` ao filtrar `supabase`), rode `npm run build` lá e apague depois.
+- `.env.local`: o `$` da chave do Asaas precisa de `\`. Scripts Node que leem o arquivo cru devem remover a barra.
+- Chaves do Supabase/Asaas em `.env.local` mudam só com *reload* do servidor; confira com um *probe*.
+- PostgREST: inserir em lote objetos com chaves diferentes preenche as ausentes com `null` (quebra NOT NULL).
+
+**Git**
+- `origin` HTTPS não autentica sem terminal interativo: use a URL SSH (seção 3). Depois de enviar por URL, o
+  `origin/main` local fica desatualizado ("ahead N"); `git fetch` resolve.
+- `UNIMED_planilha_modelo.xlsx` (modelo de importação) está versionada: o usuário confirmou que são só dados de teste.
+  Para planilhas novas, confirme antes se há dados reais (CPF/nomes de pessoas) e, se houver, não as commite.
+
+---
+
+## 15. Dívidas técnicas, bugs conhecidos e decisões pendentes
+
+**Bugs / dívidas**
+1. APIs devolvem **500** (deveria ser 401) quando o usuário não está autenticado (`getActiveOrgContext` lança Error).
+2. `eslint` aponta 2 erros pré-existentes (`react-hooks/set-state-in-effect`) em `agents/unimed-copart/page.tsx` e
+   `settings/team/page.tsx`.
+3. **`xlsx` 0.18.5** tem CVEs conhecidas e não recebe correção no npm (`npm audit`: 1 vulnerabilidade alta).
+4. `README.md` está parcialmente desatualizado (estrutura de pastas e seções de billing/Asaas/menu).
+5. Migration `002` vazia e conteúdo duplicado na `001`; *drift* entre migrations e banco real (seção 6).
+6. `viewer` consegue escrever em `unimed_staging` direto pela API pública do Supabase (RLS permissiva). (`agent_runs` já não tem esse problema: só o servidor a acessa.)
+7. `audit_logs` só é gravado pela rota de equipe; onboarding e billing não registram nele.
+8. Colunas legadas em `organizations` (`plan`, `subscription_status`, `trial_ends_at`) e em `unimed_staging`.
+9. Faixa de funcionários autodeclarada (possível subdeclaração para pagar menos); futura conferência com `PFUNC` do RM.
+10. Telefone inválido no cadastro faz o Asaas recusar o cliente (o usuário decidiu validar no cadastro da empresa).
+11. Bugs herdados do Java: validação de CPF sem dígito verificador; rota/sentença de consulta SQL do RM divergentes
+    entre seed e código (`IR_ASU_002/003`, `IR_SAU_3`); ODataParser frágil (não aplicável ao SaaS).
+
+**Decisões pendentes (perguntar ao usuário)**
+- Preços reais dos planos e quem pode alterá-los (tela de administrador do sistema).
+- Efeito de **estorno/chargeback** no acesso (hoje só o razão é atualizado).
+- Prazo de carência definitivo (hoje 5 dias, provisório) e frequência do cron (depende do plano da Vercel).
+- Migrar para o **Asaas de produção** e emitir **NFS-e**.
+- Adotar executor de testes (Vitest?) e versionar os scripts de teste em `scripts/`.
+- Criar um **banco de desenvolvimento** separado antes de entrar em produção real.
+- Revogar o `SUPABASE_ACCESS_TOKEN` de escrita quando as migrations terminarem.
+- Eventual conta Asaas própria do GenteSync (hoje compartilhada com o produto do Italo).
+
+---
+
+## 16. Próximos passos (em ordem)
+
+1. **Vercel → Settings → Environment Variables:** conferir `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`,
+   `SUPABASE_SERVICE_ROLE_KEY`, `ENCRYPTION_KEY` (igual à local), `ASAAS_API_URL`, `ASAAS_API_KEY` (sem a barra),
+   **`ASAAS_WEBHOOK_TOKEN`** (igual ao local) e **`CRON_SECRET`** (valor aleatório novo). Fazer **Redeploy**.
+2. Verificar o deploy: `POST /api/webhooks/billing` com o token correto deve responder **200** (`outcome: "ignored"`);
+   `GET /api/cron/billing-sync` sem autorização deve responder **401** (não 503).
+3. **Cadastrar o webhook:** `node scripts/register-asaas-webhook.mjs --url https://gentesync.vercel.app/api/webhooks/billing --email <contato> --apply`.
+4. **Teste ponta a ponta:** abrir a fatura de teste no sandbox, simular o pagamento e confirmar que a assinatura vira
+   `active` e o módulo é liberado (conferir `billing_events`, `billing_expected_charges.status = confirmed` e o painel
+   `/billing`). Testar também o caminho da rotina diária chamando o cron com `CRON_SECRET`.
+5. Corrigir **401 nas APIs**, tratar o item 2 do backlog (lint) e atualizar o `README.md`.
+6. Seguir o `ROADMAP.md`: tela de administrador de billing, limites por plano, política de estorno, produção do Asaas,
+   LGPD (Sprint 2), módulo-pai multi-operadora (Sprint 3) etc.
+
+---
+
+## 17. Preferências do usuário e forma de trabalhar
+
+- Idioma: **português do Brasil**; respostas objetivas, explicando conceitos quando ele pedir (já pediu explicações de
+  RLS/políticas, do item `agent_runs` e da sincronização).
+- Quer **automação** em vez de verificações manuais; pensa em **escala** (muitos clientes).
+- Quer **tag de retorno** antes de mudanças grandes e **commit único** por etapa; **autoriza o push** explicitamente.
+- Prefere que a IA **execute** o que for possível (cadastrar webhook por API, aplicar migrations aprovadas, criar
+  empresa de teste) e só traga ao usuário o que depende de acesso dele (variáveis da Vercel, senhas, painéis).
+- Dados de teste: telefones `8599` + 7 dígitos aleatórios; nunca repetir dígitos (o Asaas rejeitou `11999999999`).
+- Valoriza que a IA **aponte riscos** (ex.: planilha com CPFs, política de RLS permissiva, conta Asaas compartilhada).
+
+---
+
+## 18. Mapeamento do projeto Java legado → TypeScript
+
+Documentação do legado: `C:\git_gentesync\gentesync\CONTEXTO_PROJETO.md` (WAR Fluig, JAX-RS, SQL Server/MySQL/Oracle).
+
+| Java (`gentesync`) | TypeScript (`gentesync_webapp`) |
+| :--- | :--- |
+| `UnimedParserService` (STEP 1, POI) | `modules/unimed/parser.ts` + `api/agents/unimed/upload` |
+| `UnimedEnrichmentService` (STEP 2, `parallelStream`) | `api/agents/unimed/audit-chunk` + `lib/rm/lookup.ts` |
+| `UnimedHealthHistorySyncService` + `RmHealthHistoryClientService` (STEP 3, circuit breaker) | `api/agents/unimed/sync-history-chunk` + `lib/rm/health-history.ts` + `modules/unimed/map-reduce.ts` |
+| `UnimedPayEnvelopeSyncService` + `RmPayEnvelopeClientService` (STEP 4, Map-Reduce, upsert) | `api/agents/unimed/sync-envelope-chunk` + `lib/rm/pay-envelope.ts` |
+| `DELETE /reverter/envelope-pagamento` | `api/agents/unimed/revert-envelope` |
+| `GSY_CFG_GENTESYNC` (config no banco do Fluig) | `rm_connections` (por organização, senha cifrada) |
+| `GSY_STG_UNIMED` | `unimed_staging` |
+| Senha de fábrica fixa `X-Senha-Fabrica` | Substituída por Supabase Auth + RBAC |
+| Paginação por dialeto SQL (multi-banco) | Não se aplica (Postgres único) |
+
+---
+
+## 19. Changelog do contexto
+
+- **2026-11-28 (correção)** — Registrado o incidente `permission denied for table agent_runs` (`authenticated` sem privilégio na tabela) e a correção: acesso a `agent_runs` somente pelo servidor (`service_role`). Seções 6 e 15 ajustadas.
+
+- **2026-11-28** — Criação deste documento. Registra: menu agrupado por módulo; acesso por módulo e carga gratuita;
+  `agent_runs`; hardening de RLS (003) e modelo de billing (004); integração Asaas (sandbox) com checkout, webhook e
+  reconciliação automática; deploy em `https://gentesync.vercel.app`; pendências (variáveis `ASAAS_WEBHOOK_TOKEN` e
+  `CRON_SECRET` na Vercel, cadastro do webhook, teste de pagamento). Tag de retorno `pre-billing-2026-11-28`.
