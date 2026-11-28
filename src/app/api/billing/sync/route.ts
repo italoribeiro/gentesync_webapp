@@ -25,6 +25,7 @@
 
 import { NextResponse } from "next/server";
 import { getActiveOrgContext } from "@/lib/supabase/server";
+import { guardErrorResponse } from "@/lib/subscription-guard";
 import { assertPermission } from "@/lib/rbac";
 import { BillingError } from "@/lib/billing/errors";
 import { AsaasError } from "@/lib/billing/asaas/client";
@@ -50,6 +51,8 @@ export async function POST() {
     );
     return NextResponse.json({ status: "SUCESSO", ...result });
   } catch (error) {
+    const guarded = guardErrorResponse(error);
+    if (guarded) return guarded;
     if (error instanceof BillingError) {
       return NextResponse.json(
         { status: "ERRO", mensagem: error.message },

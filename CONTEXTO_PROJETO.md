@@ -10,8 +10,8 @@
 > mudanças), [`ROADMAP.md`](./ROADMAP.md) (planejamento por sprints) e [`README.md`](./README.md) (visão de engenharia;
 > **parcialmente desatualizado**, veja a seção 15).
 >
-> ⚠️ **O repositório era público e o Italo o tornou privado em 28/11/2026** (acesso anônimo hoje retorna 404). Trate-o como
-> se pudesse vazar (colaboradores, forks, mudança de visibilidade; durante o período público qualquer pessoa pôde ler os commits). Nunca escreva neste arquivo (nem em nenhum outro) chaves, tokens, senhas, e-mails
+> ⚠️ **O repositório é público** (o Italo o deixou privado por algumas horas em 28/11/2026 e o tornou público de novo). Trate-o
+> como público: nunca escreva
 > pessoais ou dados reais de clientes.
 
 **Última atualização do contexto:** 28/11/2026 — commit `7948160` na `main` + correção de `agent_runs` (veja a seção 6 e o CHANGELOG).
@@ -82,24 +82,23 @@ TypeScript (seção 18).
 | Checkout Asaas (cliente no grupo, assinatura, fatura hospedada) | ✅ Pronto, testado no sandbox |
 | Webhook `/api/webhooks/billing` + reconciliação automática (tela + cron) | ✅ Código pronto, testado localmente |
 | Deploy na Vercel (`https://gentesync.vercel.app`) | ✅ No ar com o commit `7948160` |
-| **Variáveis `ASAAS_WEBHOOK_TOKEN` e `CRON_SECRET` na Vercel** | ❌ **Faltam** (webhook responde 401 e cron 503) |
-| **Webhook cadastrado no Asaas** | ❌ Pendente (script pronto, depende da linha acima) |
+| Variáveis `ASAAS_WEBHOOK_TOKEN` e `CRON_SECRET` na Vercel | ✅ Cadastradas pelo Italo (valem a partir do próximo deploy) |
+| Webhook cadastrado no Asaas | ✅ Cadastrado em 28/11/2026 (`GenteSync`, 11 eventos, envio sequencial); já recebeu `PAYMENT_CREATED` real. Existe outro webhook, criado pelo Italo, para `/api/webhook/payments/asaas` (rota inexistente, 404): remover ou corrigir |
 | Teste de pagamento ponta a ponta (fatura de teste aberta) | ❌ Pendente |
 | Preços reais, tela de administrador de billing, limites por plano, estorno/chargeback, Asaas produção, NFS-e | ❌ Backlog |
 
 ### Onde o trabalho parou
-O último passo foi o **envio do commit `7948160`** (webhook + reconciliação). O site respondeu, as rotas novas existem,
-mas a Vercel ainda **não tem `ASAAS_WEBHOOK_TOKEN` nem `CRON_SECRET`**. O usuário fornecerá/cadastrará essas
-variáveis. Em seguida: **redeploy → rodar `scripts/register-asaas-webhook.mjs --apply` → pagar a fatura de teste no
-sandbox → conferir a liberação automática** (seção 16).
-
+O código do billing está completo (checkout, webhook, reconciliação automática, autorrecuperação, APIs com 401/400). O webhook
+está cadastrado e já recebeu um evento real em produção. **Falta o teste de pagamento ponta a ponta:** a empresa de teste tem uma
+fatura em aberto no sandbox; ao ser paga (painel do sandbox), o webhook deve ativar a assinatura e liberar o módulo sozinho. Depois:
+remover/corrigir o webhook duplicado do Italo, definir os preços reais e seguir o ROADMAP.md.
 ---
 
 ## 3. Ambientes e acessos (sem segredos)
 
 | Item | Valor / observação |
 | :--- | :--- |
-| Repositório | `https://github.com/italoribeiro/gentesync_webapp` (**privado desde 28/11/2026**; era público), branch `main` |
+| Repositório | `https://github.com/italoribeiro/gentesync_webapp` (**público**; ficou privado por algumas horas em 28/11/2026), branch `main` |
 | Produção | `https://gentesync.vercel.app/` — a Vercel publica a cada push na `main` |
 | Supabase | **Um único projeto** (produção = desenvolvimento). Dados atuais são de teste |
 | Asaas | **Sandbox** (`https://api-sandbox.asaas.com`). Conta **compartilhada** com outro produto do Italo (assinaturas "Ekonomi Premium" e 2 webhooks dele): nunca tocar no que não tem prefixo `gentesync:` |
@@ -426,7 +425,7 @@ exige `authToken` de 32–255 caracteres sem espaços e sem sequências simples.
 **Git**
 - `origin` HTTPS não autentica sem terminal interativo: use a URL SSH (seção 3). Depois de enviar por URL, o
   `origin/main` local fica desatualizado ("ahead N"); `git fetch` resolve.
-- **Deploy na Vercel x repositório privado (causa do bloqueio de 28/11/2026):** o projeto está num time **Hobby** do Italo. Pelas
+- **Deploy na Vercel x repositório privado (causa do bloqueio de 28/11/2026; hoje o repositório está **público** e a colaboração é gratuita):** o projeto está num time **Hobby** do Italo. Pelas
   regras da Vercel, o Hobby **não suporta colaboração em repositório privado**: o *autor do commit* precisa ser o **dono do time
   Hobby** (ligado ao GitHub dele). Colaboração é gratuita só em repositório **público**. Enquanto o repositório era público, os
   pushes do Euder publicavam sozinhos; depois que virou privado, o deploy de qualquer commit do Euder fica **Blocked**
@@ -448,7 +447,7 @@ exige `authToken` de 32–255 caracteres sem espaços e sem sequências simples.
 ## 15. Dívidas técnicas, bugs conhecidos e decisões pendentes
 
 **Bugs / dívidas**
-1. APIs devolvem **500** (deveria ser 401) quando o usuário não está autenticado (`getActiveOrgContext` lança Error).
+1. ~~APIs devolviam 500 quando o usuário não estava autenticado~~ (**resolvido em 28/11/2026**: `AuthRequiredError` → 401 e `ZodError` → 400 via `guardErrorResponse`).
 2. `eslint` aponta 2 erros pré-existentes (`react-hooks/set-state-in-effect`) em `agents/unimed-copart/page.tsx` e
    `settings/team/page.tsx`.
 3. **`xlsx` 0.18.5** tem CVEs conhecidas e não recebe correção no npm (`npm audit`: 1 vulnerabilidade alta).
@@ -476,18 +475,13 @@ exige `authToken` de 32–255 caracteres sem espaços e sem sequências simples.
 
 ## 16. Próximos passos (em ordem)
 
-1. **Vercel → Settings → Environment Variables:** conferir `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`,
-   `SUPABASE_SERVICE_ROLE_KEY`, `ENCRYPTION_KEY` (igual à local), `ASAAS_API_URL`, `ASAAS_API_KEY` (sem a barra),
-   **`ASAAS_WEBHOOK_TOKEN`** (igual ao local) e **`CRON_SECRET`** (valor aleatório novo). Fazer **Redeploy**.
-2. Verificar o deploy: `POST /api/webhooks/billing` com o token correto deve responder **200** (`outcome: "ignored"`);
-   `GET /api/cron/billing-sync` sem autorização deve responder **401** (não 503).
-3. **Cadastrar o webhook:** `node scripts/register-asaas-webhook.mjs --url https://gentesync.vercel.app/api/webhooks/billing --email <contato> --apply`.
-4. **Teste ponta a ponta:** abrir a fatura de teste no sandbox, simular o pagamento e confirmar que a assinatura vira
-   `active` e o módulo é liberado (conferir `billing_events`, `billing_expected_charges.status = confirmed` e o painel
-   `/billing`). Testar também o caminho da rotina diária chamando o cron com `CRON_SECRET`.
-5. Corrigir **401 nas APIs**, tratar o item 2 do backlog (lint) e atualizar o `README.md`.
-6. Seguir o `ROADMAP.md`: tela de administrador de billing, limites por plano, política de estorno, produção do Asaas,
-   LGPD (Sprint 2), módulo-pai multi-operadora (Sprint 3) etc.
+1. **Teste de pagamento ponta a ponta:** abrir a fatura de teste no sandbox (`/billing` da empresa de teste ou o link da seção 11), confirmar
+   o recebimento no painel e verificar: `billing_events` com `PAYMENT_CONFIRMED`/`PAYMENT_RECEIVED` processado,
+   `billing_expected_charges.status = confirmed`, assinatura `active` e módulo liberado. Testar também o cron com `CRON_SECRET`.
+2. **Webhook duplicado do Italo** (`/api/webhook/payments/asaas`, 404): remover ou criar a rota.
+3. Tratar o item 2 do backlog (lint) e atualizar o `README.md`.
+4. Seguir o `ROADMAP.md`: tela de administrador de billing, limites por plano, política de estorno, Asaas de produção, LGPD (Sprint 2),
+   módulo-pai multi-operadora (Sprint 3) etc.
 
 ---
 
@@ -524,9 +518,13 @@ Documentação do legado: `C:\git_gentesync\gentesync\CONTEXTO_PROJETO.md` (WAR 
 
 ## 19. Changelog do contexto
 
+- **2026-11-28 (repositório público de novo)** — O Italo voltou o repositório para público e criou o `CRON_SECRET` na Vercel; novo push necessário para o deploy (as variáveis só valem em deploy novo).
+
+- **2026-11-28 (APIs)** — Usuário sem sessão passa a receber 401 e corpo inválido 400 (`guardErrorResponse`).
+
 - **2026-11-28 (autorrecuperação)** — A sincronização cancela no razão cobranças removidas no provedor; o checkout recria assinatura vazia e reaproveita fatura vencida. Empresa de teste agora com assinatura/fatura novas (`https://sandbox.asaas.com/i/0_9i5cbqffeu370n`).
 
-- **2026-11-28 (identidade do Git e Vercel)** — O repositório passou de público a **privado** (Italo). Registrados: o bloqueio de deploy na Vercel (time Hobby + repositório privado exigem que o autor seja o dono do time) e a armadilha do e-mail do autor dos commits; os 4 commits anteriores ficaram com o e-mail do trabalho.
+- **2026-11-28 (identidade do Git e Vercel)** — O repositório foi privado por algumas horas (Italo) e voltou a **público**; durante o período privado a Vercel bloqueou o deploy. Registrados: o bloqueio de deploy na Vercel (time Hobby + repositório privado exigem que o autor seja o dono do time) e a armadilha do e-mail do autor dos commits; os 4 commits anteriores ficaram com o e-mail do trabalho.
 
 - **2026-11-28 (correção)** — Registrado o incidente `permission denied for table agent_runs` (`authenticated` sem privilégio na tabela) e a correção: acesso a `agent_runs` somente pelo servidor (`service_role`). Seções 6 e 15 ajustadas.
 

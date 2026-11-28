@@ -23,6 +23,7 @@
 
 import { NextResponse } from "next/server";
 import { getActiveOrgContext } from "@/lib/supabase/server";
+import { guardErrorResponse } from "@/lib/subscription-guard";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { hasPermission } from "@/lib/rbac";
 import { loadModuleAccess } from "@/lib/subscription-guard";
@@ -83,6 +84,8 @@ export async function GET() {
       charges: chargesResult.data ?? [],
     });
   } catch (error) {
+    const guarded = guardErrorResponse(error);
+    if (guarded) return guarded;
     const message = error instanceof Error ? error.message : "Erro ao carregar a cobrança.";
     return NextResponse.json({ error: message }, { status: 500 });
   }

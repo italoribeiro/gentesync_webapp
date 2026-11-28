@@ -20,6 +20,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getActiveOrgContext } from "@/lib/supabase/server";
+import { guardErrorResponse } from "@/lib/subscription-guard";
 import { assertPermission } from "@/lib/rbac";
 import { encryptSecret } from "@/lib/crypto";
 import { normalizeBaseUrl } from "@/lib/rm/client";
@@ -94,6 +95,8 @@ export async function GET() {
       },
     });
   } catch (error) {
+    const guarded = guardErrorResponse(error);
+    if (guarded) return guarded;
     const message =
       error instanceof Error ? error.message : "Erro ao carregar configurações RM.";
     return NextResponse.json(
@@ -165,6 +168,8 @@ export async function POST(request: NextRequest) {
       mensagem: "Configurações do TOTVS RM salvas com segurança.",
     });
   } catch (error) {
+    const guarded = guardErrorResponse(error);
+    if (guarded) return guarded;
     const isForbidden =
       error instanceof Error && error.message.includes("Acesso negado (RBAC)");
     const message =

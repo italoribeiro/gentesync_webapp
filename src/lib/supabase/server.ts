@@ -10,6 +10,7 @@
  * multi-tenant (`getActiveOrgContext`).
  *
  * CHANGELOG:
+ * - [28/11/2026] v1.1.0: `AuthRequiredError` (HTTP 401) para usuário sem sessão.
  * - [24/11/2026] v1.0.0: Criação inicial do cliente SSR e resolvedor de organização ativa.
  * - [28/11/2026] v1.0.1: `await io()` em `createClient` (leitura de hora na checagem de sessão).
  * =========================================================================================
@@ -19,6 +20,16 @@ import { createServerClient } from "@supabase/ssr";
 import { SupabaseClient, User } from "@supabase/supabase-js";
 import { io } from "next/cache";
 import { cookies } from "next/headers";
+
+/**
+ * Lançado quando não há sessão válida. As rotas de API o convertem em HTTP 401 (`guardErrorResponse`).
+ */
+export class AuthRequiredError extends Error {
+  constructor(message = "Usuário não autenticado.") {
+    super(message);
+    this.name = "AuthRequiredError";
+  }
+}
 
 /**
  * Contexto autenticado e isolado por organização retornado para as rotas do backend.
@@ -79,7 +90,7 @@ export async function getActiveOrgContext(): Promise<ActiveOrgContext> {
   } = await supabase.auth.getUser();
 
   if (authError || !user) {
-    throw new Error("Usuário não autenticado.");
+    throw new AuthRequiredError();
   }
 
   const { data: membership, error: memberError } = await supabase

@@ -20,6 +20,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getActiveOrgContext } from "@/lib/supabase/server";
+import { guardErrorResponse } from "@/lib/subscription-guard";
 import { assertPermission } from "@/lib/rbac";
 import { decryptSecret } from "@/lib/crypto";
 import {
@@ -137,6 +138,8 @@ export async function POST(request: NextRequest) {
       { status: 400 }
     );
   } catch (error) {
+    const guarded = guardErrorResponse(error);
+    if (guarded) return guarded;
     const latencyMs = Date.now() - startedAt;
     const message =
       error instanceof Error

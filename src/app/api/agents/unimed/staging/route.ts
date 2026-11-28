@@ -83,6 +83,8 @@ export async function GET(request: NextRequest) {
       registros: registros ?? [],
     });
   } catch (error) {
+    const guarded = guardErrorResponse(error);
+    if (guarded) return guarded;
     const message =
       error instanceof Error ? error.message : "Erro ao consultar staging Unimed.";
     return NextResponse.json(

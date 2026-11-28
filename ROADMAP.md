@@ -54,7 +54,7 @@
 - [ ] **Política de estorno e chargeback:** hoje apenas o razão de cobranças é atualizado; falta definir o efeito no acesso
 - [ ] **Asaas de produção** (`ASAAS_API_URL`/`ASAAS_API_KEY`) e emissão de NFS-e
 - [ ] **Validar telefone no cadastro da empresa** (o Asaas recusa o cadastro do cliente com telefone inválido)
-- [ ] **APIs devolverem 401** (hoje 500) quando o usuário não está autenticado
+- [x] **APIs devolvem 401** (antes 500) quando o usuário não está autenticado, e 400 para corpo inválido
 
 ### Critérios de Aceite
 - Pagamento confirmado libera os módulos sem intervenção manual no banco (webhook em segundos; tela a cada 15 s; rotina diária como rede de segurança).

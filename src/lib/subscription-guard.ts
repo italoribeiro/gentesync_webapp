@@ -5,7 +5,7 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    28/11/2026
- * VERSÃO:  2.0.2
+ * VERSÃO:  2.2.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Aplica no servidor a regra de acesso por módulo (`module-access.ts`), tanto em telas
@@ -33,6 +33,8 @@
  * - [28/11/2026] v2.0.0: Reescrito para acesso por módulo com carga grátis. Adicionados
  *   guardas de API, reserva atômica e encerramento da carga grátis.
  * - [28/11/2026] v2.0.1: `await io()` antes de ler a hora (Cache Components bloqueava o prerender).
+ * - [28/11/2026] v2.2.0: `ZodError` (corpo inválido) vira HTTP 400 em vez de 500.
+ * - [28/11/2026] v2.1.0: `guardErrorResponse` converte `AuthRequiredError` em HTTP 401.
  * - [28/11/2026] v2.0.2: `ensureAgentRunId` usa o client admin (o usuário autenticado não tem privilégio em `agent_runs`).
  * =========================================================================================
  */
@@ -40,7 +42,8 @@
 import { io } from "next/cache";
 import { redirect } from "next/navigation";
 import { NextResponse } from "next/server";
-import { createClient, type ActiveOrgContext } from "@/lib/supabase/server";
+import { ZodError } from "zod";
+import { AuthRequiredError, createClient, type ActiveOrgContext } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { assertPermission, type PermissionAction } from "@/lib/rbac";
 import {
@@ -316,8 +319,26 @@ export async function finalizeFreeLoadIfDone(
  * Converte erros dos guardas em resposta HTTP. Retorna `null` para erros não relacionados.
  * - ModuleAccessError -> 402 (pagamento necessário)
  * - Erro de RBAC      -> 403
+ * - AuthRequiredError  -> 401 (sem sessão)
+ * - ZodError           -> 400 (corpo da requisição inválido)
  */
 export function guardErrorResponse(error: unknown): NextResponse | null {
+  if (error instanceof ZodError) {
+    const detalhe = error.issues
+      .slice(0, 3)
+      .map((issue) => `${issue.path.join(".")}: ${issue.message}`)
+      .join("; ");
+    return NextResponse.json(
+      { status: "ERRO", mensagem: `Requisição inválida (${detalhe}).` },
+      { status: 400 }
+    );
+  }
+
+  if (error instanceof AuthRequiredError) {
+    const mensagem = "Sessão expirada ou usuário não autenticado. Entre novamente.";
+    return NextResponse.json({ status: "ERRO", mensagem, error: mensagem }, { status: 401 });
+  }
+
   if (error instanceof ModuleAccessError) {
     return NextResponse.json(
       { status: "BLOQUEADO", codigo: "MODULO_BLOQUEADO", mensagem: error.message },

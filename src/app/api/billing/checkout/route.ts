@@ -23,6 +23,7 @@
 
 import { NextResponse } from "next/server";
 import { getActiveOrgContext } from "@/lib/supabase/server";
+import { guardErrorResponse } from "@/lib/subscription-guard";
 import { assertPermission } from "@/lib/rbac";
 import { startCheckout } from "@/lib/billing/checkout";
 import { BillingError } from "@/lib/billing/errors";
@@ -40,6 +41,8 @@ export async function POST() {
     const result = await startCheckout(ctx, MODULE_SLUGS.COPARTICIPACAO);
     return NextResponse.json({ status: "SUCESSO", ...result });
   } catch (error) {
+    const guarded = guardErrorResponse(error);
+    if (guarded) return guarded;
     if (error instanceof BillingError) {
       return NextResponse.json(
         { status: "ERRO", mensagem: error.message },
