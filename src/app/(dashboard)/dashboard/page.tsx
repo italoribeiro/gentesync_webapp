@@ -24,11 +24,14 @@
  * - [25/11/2026] v1.0.0: Criação da tela inicial de Dashboard com KPIs e atalhos rápidos.
  * - [26/11/2026] v2.0.0: Integração com a matriz `entitlements` para bloqueio inteligente
  *   de botões, banners e cards em contas inativas e perfis somente leitura (`viewer`).
+ * - [28/11/2026] v2.1.0: Banners de módulo bloqueado e de conexão RM pendente passam a usar o widget
+ *   `AlertBanner`; `isLocked` vem de `entitlements.isModuleLocked`.
  * =========================================================================================
  */
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { AlertBanner } from "@/components/alert-banner";
 import {
   AlertCircle,
   ArrowRight,
@@ -126,54 +129,44 @@ export default function DashboardHomePage() {
         )}
       </div>
 
-      {/* Banner de Assinatura Inativa (prioridade máxima sobre alertas operacionais) */}
+      {/* Banner de módulo bloqueado (prioridade máxima sobre alertas operacionais) */}
       {isLocked && (
-        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-start gap-3">
-            <Lock className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
-            <div>
-              <p className="text-sm font-semibold text-amber-900">
-                Módulo de Coparticipação bloqueado
-              </p>
-              <p className="text-xs text-amber-800 mt-0.5">
-                A carga gratuita já foi utilizada ou a assinatura não está em vigor. Dashboard, Histórico e Conexão RM seguem disponíveis em leitura; assine um plano para operar novas cargas.
-              </p>
-            </div>
-          </div>
-          <Link
-            href="/billing"
-            className="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold transition"
-          >
-            Ativar Plano
-            <ArrowRight className="h-3.5 w-3.5" />
-          </Link>
-        </div>
+        <AlertBanner
+          variant="warning"
+          title="Módulo de Coparticipação bloqueado"
+          action={
+            <Link
+              href="/billing"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold transition"
+            >
+              Ativar Plano
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          }
+        >
+          A carga gratuita já foi utilizada ou a assinatura não está em vigor. Dashboard, Histórico e Conexão RM seguem disponíveis em leitura; assine um plano para operar novas cargas.
+        </AlertBanner>
       )}
 
-      {/* Alerta de Conexão TOTVS RM pendente (exibido apenas se conta ativa + permissão admin) */}
+      {/* Alerta de Conexão TOTVS RM pendente (exibido apenas se módulo liberado + permissão admin) */}
       {!isLocked && !rmConfigured && entitlements.canConfigureRm && (
-        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-start gap-3">
-            <Settings className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
-            <div>
-              <p className="text-sm font-semibold text-amber-900">
-                Conexão TOTVS RM pendente
-              </p>
-              <p className="text-xs text-amber-800 mt-0.5">
-                Configure a URL e as credenciais do servidor RM para habilitar a auditoria e o envio automático.
-              </p>
-            </div>
-          </div>
-          <Link
-            href="/settings/rm"
-            className="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold transition"
-          >
-            Configurar RM
-            <ArrowRight className="h-3.5 w-3.5" />
-          </Link>
-        </div>
+        <AlertBanner
+          variant="warning"
+          icon={Settings}
+          title="Conexão TOTVS RM pendente"
+          action={
+            <Link
+              href="/settings/rm"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold transition"
+            >
+              Configurar RM
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          }
+        >
+          Configure a URL e as credenciais do servidor RM para habilitar a auditoria e o envio automático.
+        </AlertBanner>
       )}
-
       {/* Cards de KPIs */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs">

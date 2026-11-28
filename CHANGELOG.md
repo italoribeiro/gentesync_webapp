@@ -27,6 +27,12 @@ versionamento semântico: cada entrada é identificada por data e commit.
 ### Corrigido
 - **Produção:** `permission denied for table agent_runs` derrubava o Dashboard, o Histórico e o agente. O papel `authenticated` não tem privilégio de tabela em `agent_runs`; o código novo (`agent-runs.ts`, `ensureAgentRunId` e `/api/dashboard/summary`) a acessava com o client do usuário. Agora o servidor acessa a tabela com a `service_role`, filtrando pela organização validada (sem migration). Efeito colateral positivo: um `viewer` não consegue mais gravar em `agent_runs` pela API pública.
 
+### Refatorado (interface em widgets reutilizáveis, padrão do Italo)
+- **Novos widgets compartilhados** em `src/components/`: `ViewCard`, `AlertBanner`, `StatusPill`, `PageHeader`, `EmptyState`, `SidebarNavLink` e `SidebarModuleGroup`.
+- `billing/page.tsx` (364 linhas, tudo inline) agora só orquestra: `PlanCard` e `ChargesTable` (em `billing/components/`), hook `usePaymentWatch` e textos/tons em `modules/billing/billing-labels.ts`.
+- `history/page.tsx` usa `BatchesTable` e `BatchIntegrationBadge`; o menu lateral foi composto por `SidebarModuleGroup`/`SidebarNavLink`; os banners do Dashboard usam `AlertBanner`.
+- Sem mudança de comportamento. Pequenos ajustes visuais: situação das cobranças e do plano em selos coloridos e cabeçalhos de cartões padronizados.
+
 ### Corrigido (respostas das APIs)
 - Usuário sem sessão agora recebe **HTTP 401** (`AuthRequiredError` em `getActiveOrgContext`), em vez de 500, nas rotas de billing, agentes, staging e configurações do RM. Corpo de requisição inválido (`ZodError`) recebe **HTTP 400** com o campo e o motivo. Tudo centralizado em `guardErrorResponse`.
 

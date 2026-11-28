@@ -175,6 +175,7 @@
 5. **Tag de retorno:** antes de mudanças grandes, criar uma tag (ex.: `pre-billing-2026-11-28`) para permitir voltar à versão estável.
 6. **Documentação viva:** toda mudança relevante atualiza o [CHANGELOG.md](./CHANGELOG.md) e o [CONTEXTO_PROJETO.md](./CONTEXTO_PROJETO.md) (fonte da verdade para humanos e IAs).
 7. **Segredos e dados reais:** nunca commitar chaves, tokens nem planilhas com dados pessoais ou de saúde (trate o repositório como se pudesse vazar).
+8. **Interface em widgets:** componentes reutilizáveis (compartilhados em `src/components/`, específicos da tela em `<tela>/components/`); `page.tsx` só orquestra e regras/textos ficam em `src/modules`.
 
 
 

@@ -40,6 +40,7 @@
    qualquer outra planilha só entra no git com essa mesma confirmação.
 9. **Cabeçalho JSDoc obrigatório** em todo arquivo (seção 13) e **regra de negócio só em `.ts`** (`src/modules`,
    `src/lib`); `.tsx` só apresentação.
+   **Interface em widgets reutilizáveis** (padrão do Italo, seção 13): nada de JSX repetido em `page.tsx`.
 10. **Teste de verdade:** o usuário valoriza validação com dados reais (sandbox do Asaas, empresa de teste), não só
     compilação.
 
@@ -159,7 +160,8 @@ src/
 │   │   ├── webhooks/billing/         # Webhook do Asaas (público, autenticado por token)
 │   │   ├── dashboard/summary/  auth/permissions/  onboarding/  settings/{rm,rm/test,team}/
 │   └── page.tsx robots.ts sitemap.ts manifest.ts layout.tsx   # Landing + SEO
-├── components/dashboard-sidebar.tsx  # Menu retrátil, agrupado por módulo, com cadeado
+├── components/                       # Widgets compartilhados (kebab-case): view-card, alert-banner, status-pill, page-header,
+│                                     #   empty-state, sidebar-nav-link, sidebar-module-group, dashboard-sidebar
 ├── lib/
 │   ├── supabase/{client,server,admin}.ts   # server.ts: createClient (com io()) e getActiveOrgContext
 │   ├── rbac.ts rbac-guard.ts               # Papéis e permissões
@@ -393,6 +395,18 @@ exige `authToken` de 32–255 caracteres sem espaços e sem sequências simples.
 ## 13. Convenções de código e documentação
 
 - **Camadas:** regras em `.ts` (`src/modules`, `src/lib`); `.tsx` só UI. Arquivos e pastas em **kebab-case**.
+- **Widgets de interface (padrão do Italo, `<ViewCard>`):** toda interface nova nasce como componente reutilizável.
+  - **Compartilhados** (usados em mais de uma tela) ficam em `src/components/<kebab-case>.tsx`: `ViewCard` (cartão), `AlertBanner`,
+    `StatusPill`, `PageHeader`, `EmptyState`, `SidebarNavLink`, `SidebarModuleGroup`, `DashboardSidebar`.
+  - **Específicos de uma tela** ficam em `<tela>/components/<PascalCase>.tsx` (ex.: `UploadDropzone`, `PlanCard`,
+    `ChargesTable`, `BatchesTable`, `BatchIntegrationBadge`).
+  - **`page.tsx` só orquestra:** estado, chamadas a `services` e composição de widgets. Textos, tons e regras ficam em
+    `src/modules/**.ts` (ex.: `billing-labels.ts`); lógica de efeito/estado reaproveitável vira hook em `<tela>/use-*.ts`.
+  - **Contrato de cada componente:** cabeçalho JSDoc completo, `interface NomeProps`, `export function Nome`, sem regra de
+    negócio, dados e ações por props/callbacks. Antes de escrever JSX repetido (cartão, banner, selo, cabeçalho, estado vazio),
+    use o widget existente; se faltar, crie um novo em `src/components/`.
+  - **Pendente (migração gradual):** telas com JSX inline (KPIs do Dashboard, `agents/unimed-copart/page.tsx` com 800+ linhas,
+    `settings/*`, `onboarding`, `login`, landing) devem passar para widgets (ex.: `KpiCard`) ao serem tocadas.
 - **Cabeçalho JSDoc obrigatório** em todo arquivo: `ARQUIVO`, `CAMADA`, `PRODUTO`, `AUTOR`, `DATA`, `VERSÃO`,
   `REGRA DE NEGÓCIO`, `CORRELAÇÕES ARQUITETURAIS`, `CHANGELOG`. Incremente a versão e acrescente a linha ao alterar.
 - **Tailwind v4** (classes canônicas v4). **Comentários e mensagens em português.**
@@ -517,6 +531,8 @@ Documentação do legado: `C:\git_gentesync\gentesync\CONTEXTO_PROJETO.md` (WAR 
 ---
 
 ## 19. Changelog do contexto
+
+- **2026-11-28 (widgets)** — Interface refatorada para o padrão de widgets reutilizáveis do Italo (`ViewCard` etc.); `billing` e `history` viraram composição de componentes, o menu foi dividido em `SidebarNavLink`/`SidebarModuleGroup` e os banners do Dashboard usam `AlertBanner`. Regra registrada na seção 13.
 
 - **2026-11-28 (repositório público de novo)** — O Italo voltou o repositório para público e criou o `CRON_SECRET` na Vercel; novo push necessário para o deploy (as variáveis só valem em deploy novo).
 

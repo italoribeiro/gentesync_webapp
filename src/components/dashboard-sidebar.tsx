@@ -7,7 +7,7 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    25/11/2026
- * VERSÃO:  1.3.0
+ * VERSÃO:  1.4.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Renderiza o menu lateral retrátil multi-tenant com controle de visibilidade RBAC e
@@ -26,19 +26,16 @@
  *   alimentados por src/modules/navigation/module-registry.ts.
  * - [28/11/2026] v1.3.0: Cadeado por módulo (lockedModules). Conexão RM e Equipe não têm mais
  *   cadeado (independem de assinatura).
+ * - [28/11/2026] v1.4.0: Refatorado em widgets (`SidebarModuleGroup` e `SidebarNavLink`); este arquivo
+ *   ficou só com a composição do menu, o rodapé e o logout.
  * =========================================================================================
  */
 
 import { useState } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import {
-  ChevronDown,
   CreditCard,
-  HeartPulse,
-  History,
-  LayoutDashboard,
-  Lock,
   LogOut,
   PanelLeftClose,
   PanelLeftOpen,
@@ -46,20 +43,11 @@ import {
   ShieldCheck,
   Sparkles,
   Users,
-  type LucideIcon,
 } from "lucide-react";
 import { signOutUser } from "@/services/auth.service";
-import {
-  isModuleActive,
-  ModuleIconKey,
-  PRODUCT_MODULES,
-} from "@/modules/navigation/module-registry";
-
-const MODULE_ICONS: Record<ModuleIconKey, LucideIcon> = {
-  dashboard: LayoutDashboard,
-  "heart-pulse": HeartPulse,
-  history: History,
-};
+import { PRODUCT_MODULES } from "@/modules/navigation/module-registry";
+import { SidebarModuleGroup } from "@/components/sidebar-module-group";
+import { SidebarNavLink } from "@/components/sidebar-nav-link";
 
 interface DashboardSidebarProps {
   orgName: string;
@@ -79,7 +67,6 @@ export function DashboardSidebar({
   canManageTeam,
   lockedModules,
 }: DashboardSidebarProps) {
-  const pathname = usePathname();
   const router = useRouter();
   const [collapsed, setCollapsed] = useState(false);
   const [closedModules, setClosedModules] = useState<string[]>([]);
@@ -100,35 +87,6 @@ export function DashboardSidebar({
     await signOutUser();
     router.push("/login");
     router.refresh();
-  }
-
-  /**
-   * Resolve a rota de destino: se o item exigir assinatura ativa e a conta estiver
-   * inativa, direciona para a tela visual de assinatura (`/billing`).
-   */
-  function resolveHref(href: string, locked = false) {
-    if (locked) {
-      return "/billing";
-    }
-    return href;
-  }
-
-  /**
-   * Retorna classes dinâmicas para destacar o item de menu da rota atual.
-   */
-  function getLinkClasses(href: string, locked = false) {
-    const isActive =
-      !locked && (pathname === href || pathname.startsWith(`${href}/`));
-
-    return `flex items-center ${
-      collapsed ? "justify-center px-2" : "gap-3 px-3"
-    } py-2.5 rounded-lg text-sm font-medium transition ${
-      isActive
-        ? "bg-blue-600 text-white shadow-xs"
-        : locked
-          ? "text-slate-400 hover:bg-slate-800/70 hover:text-slate-200"
-          : "text-slate-300 hover:bg-slate-800 hover:text-white"
-    }`;
   }
 
   const hasLockedModule = lockedModules.length > 0;
@@ -159,7 +117,7 @@ export function DashboardSidebar({
           )}
         </div>
 
-        {/* Botão destacado de Ativação quando a assinatura está inativa */}
+        {/* Botão destacado de Ativação quando há módulo bloqueado */}
         {hasLockedModule && (
           <Link
             href="/billing"
@@ -175,65 +133,19 @@ export function DashboardSidebar({
 
         {/* Módulos de negócio (menu agrupado) */}
         <nav className="space-y-4 mb-6">
-          {PRODUCT_MODULES.map((module) => {
-            const isOpen = collapsed || !closedModules.includes(module.slug);
-            const moduleActive = isModuleActive(module, pathname);
-
-            return (
-              <div key={module.slug} className="space-y-1">
-                {!collapsed && (
-                  <button
-                    type="button"
-                    onClick={() => toggleModule(module.slug)}
-                    aria-expanded={isOpen}
-                    title={isOpen ? `Recolher ${module.label}` : `Expandir ${module.label}`}
-                    className={`w-full flex items-center justify-between px-3 mb-1 text-[11px] font-semibold uppercase tracking-wider transition ${
-                      moduleActive ? "text-blue-300" : "text-slate-400 hover:text-slate-200"
-                    }`}
-                  >
-                    <span>{module.label}</span>
-                    <ChevronDown
-                      className={`h-3.5 w-3.5 transition-transform ${
-                        isOpen ? "" : "-rotate-90"
-                      }`}
-                    />
-                  </button>
-                )}
-
-                {isOpen &&
-                  module.items.map((item) => {
-                    const Icon = MODULE_ICONS[item.icon];
-                    const locked =
-                      item.lockWhenBlocked && lockedModules.includes(module.slug);
-
-                    return (
-                      <Link
-                        key={item.href}
-                        href={resolveHref(item.href, locked)}
-                        title={
-                          locked
-                            ? `${item.label} (Assinatura necessária)`
-                            : item.title
-                        }
-                        className={getLinkClasses(item.href, locked)}
-                      >
-                        <Icon className={`h-4 w-4 shrink-0 ${item.iconClassName}`} />
-                        {!collapsed && (
-                          <>
-                            <span className="truncate">{item.label}</span>
-                            {locked && (
-                              <Lock className="h-3.5 w-3.5 text-amber-400 ml-auto shrink-0" />
-                            )}
-                          </>
-                        )}
-                      </Link>
-                    );
-                  })}
-              </div>
-            );
-          })}
+          {PRODUCT_MODULES.map((module) => (
+            <SidebarModuleGroup
+              key={module.slug}
+              module={module}
+              collapsed={collapsed}
+              open={!closedModules.includes(module.slug)}
+              onToggle={toggleModule}
+              lockedModules={lockedModules}
+            />
+          ))}
         </nav>
-        {/* Administração (RBAC) */}
+
+        {/* Administração (RBAC): Conexão RM e Equipe nunca são bloqueadas por assinatura */}
         {(canConfigureRm || canManageTeam) && (
           <>
             {!collapsed && (
@@ -243,25 +155,24 @@ export function DashboardSidebar({
             )}
             <nav className="space-y-1">
               {canConfigureRm && (
-                <Link
+                <SidebarNavLink
                   href="/settings/rm"
-                  title="Conexão TOTVS RM"
-                  className={getLinkClasses("/settings/rm")}
-                >
-                  <Settings className="h-4 w-4 shrink-0 text-blue-400" />
-                  {!collapsed && <span className="truncate">Conexão TOTVS RM</span>}
-                </Link>
+                  label="Conexão TOTVS RM"
+                  icon={Settings}
+                  iconClassName="text-blue-400"
+                  collapsed={collapsed}
+                />
               )}
 
               {canManageTeam && (
-                <Link
+                <SidebarNavLink
                   href="/settings/team"
+                  label="Equipe & Usuários"
                   title="Equipe e Usuários"
-                  className={getLinkClasses("/settings/team")}
-                >
-                  <Users className="h-4 w-4 shrink-0 text-violet-400" />
-                  {!collapsed && <span className="truncate">Equipe &amp; Usuários</span>}
-                </Link>
+                  icon={Users}
+                  iconClassName="text-violet-400"
+                  collapsed={collapsed}
+                />
               )}
             </nav>
           </>
