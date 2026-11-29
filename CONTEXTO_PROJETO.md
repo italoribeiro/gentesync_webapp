@@ -325,6 +325,14 @@ paga, apenas atualiza o acesso; 4. `ensureAsaasCustomer`: busca por `externalRef
 6. persiste os ids **imediatamente**; 7. lista as cobranças, grava a primeira em `billing_expected_charges` com o valor
 **esperado do plano**. A assinatura fica `pending`: **só o pagamento confirmado a ativa**. Apenas `owner` pode assinar.
 
+### Pagamento no site (`lib/billing/open-charge.ts`, rota `/api/billing/payment`)
+A assinatura continua `billingType: UNDEFINED`. O painel "Pagar fatura" busca a cobrança em aberto (PENDING/OVERDUE, a de
+vencimento mais antigo) da assinatura da organização ativa (o id nunca vem do navegador) e mostra: **Pix** via
+`GET /payments/{id}/pixQrCode` (imagem base64 + copia e cola; a imagem não vai para a auditoria), **boleto** via
+`GET /payments/{id}/identificationField` + `bankSlipUrl`, e **cartão somente na fatura hospedada do Asaas** (fora do escopo
+PCI). A confirmação continua pelo webhook + `usePaymentWatch`. Somente `owner`. **Sandbox:** em 29/11/2026 o `pixQrCode`
+da conta compartilhada devolvia "erro desconhecido" para qualquer cobrança (até avulsa); a tela cai no aviso com
+"Tentar novamente" e o link da fatura. Revalidar o Pix quando o sandbox voltar.
 ### Auditoria de chamadas (`lib/billing/asaas/client.ts`)
 Toda chamada ao Asaas grava antes em `billing_provider_requests` (operação, método, rota, payload sem credenciais,
 usuário) e depois a resposta (status, corpo, tempo, erro, id devolvido). Nunca chame o Asaas sem passar por aí.

@@ -82,6 +82,35 @@ export const LIVES_EXPLANATION =
 export const CARD_VIA_ASAAS_NOTICE =
   "Pagamentos com cartão são feitos somente na página segura do Asaas, sem passar pelos nossos servidores.";
 
+export type PaymentMethod = "pix" | "boleto" | "card";
+
+/** Ordem e rótulos das formas de pagamento no painel. */
+export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
+  pix: "Pix",
+  boleto: "Boleto",
+  card: "Cartão",
+};
+
+/** Textos de apoio de cada forma de pagamento. */
+export const PAYMENT_METHOD_HINTS: Record<PaymentMethod, string> = {
+  pix: "Abra o app do seu banco, escolha Pix e leia o QR Code ou cole o código. A confirmação costuma levar poucos segundos.",
+  boleto: "Pague pelo app ou internet banking com a linha digitável. A compensação do boleto leva até 3 dias úteis.",
+  card:
+    "Por segurança, o cartão é digitado somente na página do Asaas, nossa instituição de pagamento. " +
+    "Os dados do cartão não passam pelos servidores do GenteSync.",
+};
+
+/**
+ * Data `AAAA-MM-DD` (ou `AAAA-MM-DD HH:mm:ss`) para exibição em pt-BR, sem deslocamento de fuso.
+ */
+export function formatProviderDate(value: string | null): string | null {
+  if (!value) return null;
+  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}))?/);
+  if (!match) return value;
+  const [, year, month, day, hour, minute] = match;
+  return hour ? `${day}/${month}/${year} às ${hour}:${minute}` : `${day}/${month}/${year}`;
+}
+
 export interface ChargePresentation {
   label: string;
   tone: PresentationTone;

@@ -40,6 +40,9 @@ export interface AsaasPayment {
   value?: number;
   dueDate?: string;
   invoiceUrl?: string;
+  /** PDF do boleto. */
+  bankSlipUrl?: string | null;
+  billingType?: string;
   deleted?: boolean;
   paymentDate?: string | null;
   confirmedDate?: string | null;

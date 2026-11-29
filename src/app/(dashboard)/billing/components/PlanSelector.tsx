@@ -7,13 +7,13 @@
  * PRODUTO: GenteSync Enterprise SaaS - Billing
  * AUTOR:   GenteSync Engineering
  * DATA:    28/11/2026
- * VERSÃO:  1.0.0
+ * VERSÃO:  1.1.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Escolha do plano por vidas e botão de pagamento. O usuário escolhe livremente; a faixa de
- * funcionários declarada apenas marca um plano como "Sugerido". Havendo fatura em aberto do
- * plano escolhido, o botão reabre a fatura. Quem não é proprietário vê um aviso no lugar do
- * botão. O cartão é pago somente na página segura do Asaas, e a tela informa isso.
+ * funcionários declarada apenas marca um plano como "Sugerido". Quem não é proprietário vê um aviso no lugar do
+ * botão. Com fatura em aberto do plano escolhido, o botão some (o pagamento fica no painel
+ * "Pagar fatura"). O cartão é pago somente na página segura do Asaas, e a tela informa isso.
  *
  * CORRELAÇÕES ARQUITETURAIS:
  * - Depende de: `view-card.tsx`, `status-pill.tsx`, `PlanOptionCard.tsx`
@@ -21,10 +21,11 @@
  *
  * CHANGELOG:
  * - [28/11/2026] v1.0.0: Substitui o cartão de plano único (`PlanCard`).
+ * - [29/11/2026] v1.1.0: Sem o botão "Abrir fatura" (pagamento no `PaymentPanel`).
  * =========================================================================================
  */
 
-import { CheckCircle2, CreditCard, ExternalLink, ShieldCheck, Sparkles } from "lucide-react";
+import { CheckCircle2, CreditCard, ShieldCheck, Sparkles } from "lucide-react";
 import { ViewCard } from "@/components/view-card";
 import { StatusPill } from "@/components/status-pill";
 import { PlanOptionCard } from "./PlanOptionCard";
@@ -47,8 +48,6 @@ interface PlanSelectorProps {
   /** Mostra o botão de pagamento (módulo ainda sem assinatura em vigor). */
   showPayButton: boolean;
   canManageBilling: boolean;
-  /** Há uma assinatura criada, aguardando o pagamento, do plano escolhido. */
-  awaitingPayment: boolean;
   paying: boolean;
   onSelect: (code: string) => void;
   onCheckout: () => void;
@@ -64,7 +63,6 @@ export function PlanSelector({
   hint,
   showPayButton,
   canManageBilling,
-  awaitingPayment,
   paying,
   onSelect,
   onCheckout,
@@ -144,16 +142,10 @@ export function PlanSelector({
                 disabled={paying || !selected}
                 className="shrink-0 inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-semibold transition"
               >
-                {awaitingPayment ? (
-                  <ExternalLink className="h-4 w-4" />
-                ) : (
-                  <CreditCard className="h-4 w-4" />
-                )}
+                <CreditCard className="h-4 w-4" />
                 {paying
                   ? "Aguarde..."
-                  : awaitingPayment
-                    ? "Abrir fatura em aberto"
-                    : selected
+                  : selected
                       ? `Assinar ${livesLimitLabel(selected.maxLives).toLowerCase()}`
                       : "Escolha um plano"}
               </button>

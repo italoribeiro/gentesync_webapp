@@ -5,19 +5,20 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    28/11/2026
- * VERSÃO:  2.0.0
+ * VERSÃO:  2.1.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Cliente HTTP tipado da tela `/billing`: resumo de cobrança, checkout e verificação de pagamento.
  *
  * CORRELAÇÕES ARQUITETURAIS:
- * - Consome: `/api/billing/summary`, `/api/billing/checkout` e `/api/billing/sync`
+ * - Consome: `/api/billing/summary`, `/api/billing/checkout`, `/api/billing/sync` e `/api/billing/payment`
  * - Consumido por: `src/app/(dashboard)/billing/page.tsx`
  *
  * CHANGELOG:
  * - [28/11/2026] v1.0.0: Criação do serviço de cobrança.
  * - [28/11/2026] v1.0.1: Adicionada a verificação de pagamento (sincronização manual).
  * - [28/11/2026] v2.0.0: Catálogo de planos por vidas; `requestCheckout(planCode)`.
+ * - [29/11/2026] v2.1.0: Pagamento no site (`fetchOpenCharge`, `fetchPixPayment`, `fetchBoletoPayment`).
  * =========================================================================================
  */
 
@@ -127,4 +128,53 @@ export async function requestBillingSync(): Promise<SyncResponse> {
   }
 
   return payload as SyncResponse;
+}
+export interface OpenCharge {
+  chargeId: string;
+  amountCents: number;
+  dueDate: string | null;
+  /** `PENDING` ou `OVERDUE`. */
+  chargeStatus: string;
+  invoiceUrl: string | null;
+}
+
+export interface PixPayment {
+  chargeId: string;
+  /** PNG em base64, sem prefixo. */
+  qrCodeImage: string;
+  copyPaste: string;
+  expiresAt: string | null;
+}
+
+export interface BoletoPayment {
+  chargeId: string;
+  digitableLine: string;
+  pdfUrl: string | null;
+  dueDate: string | null;
+}
+
+async function fetchPayment<T>(method: "summary" | "pix" | "boleto"): Promise<T> {
+  const response = await fetch(`/api/billing/payment?method=${method}`, { cache: "no-store" });
+  const payload = await response.json();
+
+  if (!response.ok) {
+    throw new Error(payload.mensagem || "Não foi possível obter os dados de pagamento.");
+  }
+
+  return payload as T;
+}
+
+/** Cobrança em aberto (valor, vencimento e link da fatura do Asaas). */
+export function fetchOpenCharge(): Promise<OpenCharge> {
+  return fetchPayment<OpenCharge>("summary");
+}
+
+/** QR Code Pix e código copia e cola da cobrança em aberto. */
+export function fetchPixPayment(): Promise<PixPayment> {
+  return fetchPayment<PixPayment>("pix");
+}
+
+/** Linha digitável e PDF do boleto da cobrança em aberto. */
+export function fetchBoletoPayment(): Promise<BoletoPayment> {
+  return fetchPayment<BoletoPayment>("boleto");
 }

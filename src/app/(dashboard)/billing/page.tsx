@@ -7,7 +7,7 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    28/11/2026
- * VERSÃO:  4.0.0
+ * VERSÃO:  4.1.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Orquestra a tela de cobrança do módulo Coparticipação: carrega o resumo, dispara o checkout
@@ -23,6 +23,7 @@
  * - [28/11/2026] v3.0.0: Refatorada em widgets reutilizáveis; regra de texto em `.ts` e hook
  *   `usePaymentWatch`.
  * - [28/11/2026] v4.0.0: Escolha do plano por vidas (`PlanSelector`); checkout recebe o plano.
+ * - [29/11/2026] v4.1.0: Pagamento no site (`PaymentPanel`: Pix e boleto; cartão no Asaas).
  * =========================================================================================
  */
 
@@ -32,6 +33,7 @@ import { AlertBanner } from "@/components/alert-banner";
 import { PageHeader } from "@/components/page-header";
 import { StatusPill } from "@/components/status-pill";
 import { ChargesTable } from "./components/ChargesTable";
+import { PaymentPanel } from "./components/PaymentPanel";
 import { PlanSelector } from "./components/PlanSelector";
 import { usePaymentWatch } from "./use-payment-watch";
 import { ACCESS_PRESENTATION, PLAN_FEATURES } from "@/modules/billing/billing-labels";
@@ -48,6 +50,8 @@ export default function BillingPage() {
   const [paying, setPaying] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [chosenCode, setChosenCode] = useState<string | null>(null);
+  /** Incrementado a cada checkout, para o painel de pagamento recarregar a fatura. */
+  const [checkoutCount, setCheckoutCount] = useState(0);
 
   useEffect(() => {
     fetchBillingSummary()
@@ -80,7 +84,8 @@ export default function BillingPage() {
     null;
 
   /**
-   * Inicia o checkout e abre a fatura do Asaas em uma nova aba.
+   * Cria (ou retoma) a assinatura do plano escolhido. O pagamento é feito no painel "Pagar fatura"
+   * (Pix e boleto no site; cartão na página do Asaas).
    */
   async function handleCheckout() {
     if (!selectedCode) return;
@@ -90,19 +95,13 @@ export default function BillingPage() {
 
     try {
       const result = await requestCheckout(selectedCode);
-
-      if (result.invoiceUrl) {
-        window.open(result.invoiceUrl, "_blank", "noopener,noreferrer");
-        setNotice(
-          result.reused
-            ? "Você já possui uma fatura em aberto. Abrimos o link novamente."
-            : "Assinatura criada. A fatura foi aberta em uma nova aba."
-        );
-      } else {
-        setNotice("Assinatura criada. O link da fatura ficará disponível em instantes.");
-      }
-
+      setNotice(
+        result.reused
+          ? "Você já possui uma fatura em aberto deste plano. Pague pelo painel abaixo."
+          : "Assinatura criada. Escolha como pagar no painel abaixo."
+      );
       setSummary(await fetchBillingSummary());
+      setCheckoutCount((count) => count + 1);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Falha ao iniciar o pagamento.");
     } finally {
@@ -131,12 +130,15 @@ export default function BillingPage() {
     summary.subscription?.status === "pending" &&
     summary.subscription.hasProviderSubscription &&
     selectedCode === summary.currentPlanCode;
+  // Painel de pagamento: fatura em aberto do plano escolhido, ou assinatura em atraso.
+  const showPaymentPanel =
+    watchPayment && (awaitingPayment || summary.subscription?.status === "past_due");
 
   const hint = isActive
     ? "Sua assinatura está em vigor."
     : awaitingPayment
-      ? "Aguardando a confirmação do pagamento. Esta página acompanha automaticamente e libera o módulo assim que for confirmado."
-      : "Escolha o plano e pague por Pix, boleto ou cartão na fatura do Asaas.";
+      ? "Fatura em aberto: pague pelo painel acima. Esta página acompanha o pagamento e libera o módulo assim que for confirmado."
+      : "Escolha o plano e pague por Pix, boleto ou cartão.";
 
   return (
     <div className="max-w-4xl space-y-8">
@@ -156,6 +158,10 @@ export default function BillingPage() {
       {error && <AlertBanner variant="error">{error}</AlertBanner>}
       {notice && <AlertBanner variant="success">{notice}</AlertBanner>}
 
+      {showPaymentPanel && (
+        <PaymentPanel key={`${summary.currentPlanCode ?? ""}|${checkoutCount}`} />
+      )}
+
       <PlanSelector
         plans={summary.plans}
         selectedCode={selectedCode}
@@ -164,9 +170,8 @@ export default function BillingPage() {
         rangeLabel={summary.rangeLabel}
         features={PLAN_FEATURES}
         hint={hint}
-        showPayButton={!isActive}
+        showPayButton={!isActive && !awaitingPayment}
         canManageBilling={summary.canManageBilling}
-        awaitingPayment={awaitingPayment}
         paying={paying}
         onSelect={setChosenCode}
         onCheckout={handleCheckout}

@@ -5,7 +5,7 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    28/11/2026
- * VERSÃO:  1.0.0
+ * VERSÃO:  1.1.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Único ponto de saída para o Asaas. Toda chamada é auditada em `billing_provider_requests`
@@ -22,6 +22,7 @@
  *
  * CHANGELOG:
  * - [28/11/2026] v1.0.0: Criação do cliente HTTP auditado.
+ * - [29/11/2026] v1.1.0: `auditResponse` para reduzir respostas volumosas na auditoria (QR Code Pix).
  * =========================================================================================
  */
 
@@ -80,6 +81,11 @@ export interface AsaasCall {
   path: string;
   body?: unknown;
   timeoutMs?: number;
+  /**
+   * Reduz a resposta antes de gravar na auditoria (ex.: remover a imagem base64 do QR Code Pix).
+   * A resposta devolvida a quem chamou não é alterada.
+   */
+  auditResponse?: (parsed: unknown) => unknown;
 }
 
 export interface AsaasResult<T> {
@@ -189,7 +195,7 @@ export async function asaasRequest<T>(
     .from("billing_provider_requests")
     .update({
       response_status: status,
-      response_payload: parsed,
+      response_payload: call.auditResponse && !failure ? call.auditResponse(parsed) : parsed,
       responded_at: new Date().toISOString(),
       duration_ms: Date.now() - startedAt,
       error_message: failure,

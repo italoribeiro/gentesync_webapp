@@ -18,6 +18,7 @@ versionamento semântico: cada entrada é identificada por data e commit.
 ## [Não publicado]
 
 ### Adicionado
+- Pagamento no site em /billing (PaymentPanel): Pix (QR Code e copia e cola) e boleto (linha digitável e PDF) da cobrança em aberto; cartão somente na fatura do Asaas, com aviso de segurança; fatura do Asaas sempre como alternativa. Rota GET /api/billing/payment?method=summary|pix|boleto (somente owner; cobrança derivada da assinatura da organização). Widgets copy-field e segmented-control. Imagem do QR Code fora da auditoria (uditResponse).
 - Planos por vidas escolhidos pelo usuário em /billing (PlanSelector, PlanOptionCard); checkout recebe planCode; 1º vencimento D+3; migration 005 (plans.max_lives, sort_order); scripts/apply-migration.mjs (ensaio por padrão).
 - `scripts/register-asaas-webhook.mjs`: cadastro idempotente do webhook na conta Asaas (modo ensaio por padrão,
   `--apply` para criar). Audita a chamada em `billing_provider_requests`.
@@ -52,6 +53,7 @@ versionamento semântico: cada entrada é identificada por data e commit.
 ## 2026-11-28 — `7948160` — Webhook do Asaas e reconciliação automática
 
 ### Adicionado
+- Pagamento no site em /billing (PaymentPanel): Pix (QR Code e copia e cola) e boleto (linha digitável e PDF) da cobrança em aberto; cartão somente na fatura do Asaas, com aviso de segurança; fatura do Asaas sempre como alternativa. Rota GET /api/billing/payment?method=summary|pix|boleto (somente owner; cobrança derivada da assinatura da organização). Widgets copy-field e segmented-control. Imagem do QR Code fora da auditoria (uditResponse).
 - Planos por vidas escolhidos pelo usuário em /billing (PlanSelector, PlanOptionCard); checkout recebe planCode; 1º vencimento D+3; migration 005 (plans.max_lives, sort_order); scripts/apply-migration.mjs (ensaio por padrão).
 - **Webhook** `POST /api/webhooks/billing`: autenticação pelo header `asaas-access-token` (tempo constante),
   idempotência pelo id do evento em `billing_events`, eventos de assinaturas de terceiros ignorados sem gravar
@@ -85,6 +87,7 @@ versionamento semântico: cada entrada é identificada por data e commit.
   acesso ao módulo (HTTP 402). Antes, um `viewer` conseguia chamar a API diretamente.
 
 ### Adicionado
+- Pagamento no site em /billing (PaymentPanel): Pix (QR Code e copia e cola) e boleto (linha digitável e PDF) da cobrança em aberto; cartão somente na fatura do Asaas, com aviso de segurança; fatura do Asaas sempre como alternativa. Rota GET /api/billing/payment?method=summary|pix|boleto (somente owner; cobrança derivada da assinatura da organização). Widgets copy-field e segmented-control. Imagem do QR Code fora da auditoria (uditResponse).
 - Planos por vidas escolhidos pelo usuário em /billing (PlanSelector, PlanOptionCard); checkout recebe planCode; 1º vencimento D+3; migration 005 (plans.max_lives, sort_order); scripts/apply-migration.mjs (ensaio por padrão).
 - **Menu agrupado por módulo** (`modules/navigation/module-registry.ts`); grupo recolhível "Coparticipação".
 - **Acesso por módulo** (`modules/billing/module-access.ts`, `lib/subscription-guard.ts`): estados
