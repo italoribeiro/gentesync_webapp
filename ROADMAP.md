@@ -33,7 +33,8 @@
 - **Gateway:** **Asaas** (sandbox em uso). Todo o código do provedor fica isolado em `src/lib/billing/asaas/` e as colunas são neutras (`provider`, `external_*`), para permitir uma troca futura.
 - **Cliente no provedor:** cada **empresa** (organização/CNPJ) é um cliente no Asaas, agrupado em **"GenteSync"** (`groupName`). Referências externas com prefixo `gentesync:` (a conta Asaas é compartilhada com outro produto).
 - **Assinatura por organização e por módulo** (`module_subscriptions`); uma empresa pode contratar vários módulos.
-- **Plano pela faixa de funcionários** do cadastro da empresa (não pelos nomes G1/G2/G3). Preços atuais são **fictícios**.
+- ~~Plano pela faixa de funcionários~~ **(substituído em 28/11/2026):** o **usuário escolhe o plano por vidas** (pessoas únicas com coparticipação no ciclo de cobrança); a faixa declarada só sugere. Vidas acima do limite ficam "Fora do plano". Upgrade imediato com diferença proporcional; downgrade no próximo ciclo. Só mensal. Preços atuais são **fictícios**.
+- **Pagamento no site:** Pix e boleto dentro do GenteSync; **cartão só na página do Asaas** (segurança/PCI); a fatura do Asaas segue como alternativa. Pix Automático: estudar depois.
 - **Carga gratuita:** uma fatura processada de ponta a ponta, até o envio ao RM. Depois disso, o agente exige plano; Dashboard, Histórico e Billing ficam em leitura; Conexão RM e Equipe seguem livres.
 - **Carência** e demais parâmetros ficam em `billing_settings` (hoje 5 dias, provisório), a serem administrados por uma futura tela de administrador do sistema.
 - **Sem etapas manuais:** a confirmação de pagamento chega por webhook; a tela e uma rotina agendada corrigem qualquer perda.
@@ -46,11 +47,16 @@
 - [x] **Checkout (`/billing` + `POST /api/billing/checkout`):** assinatura mensal; o pagador escolhe Pix, boleto ou cartão na fatura hospedada do Asaas
 - [x] **Webhook (`/api/webhooks/billing`):** token, idempotência, regras monotônicas e eventos de terceiros ignorados
 - [x] **Reconciliação automática:** acompanhamento pela tela, rotina agendada diária e política por prioridade que escala com o número de clientes
-- [-] **Cadastro do webhook no Asaas:** script pronto (`scripts/register-asaas-webhook.mjs`); depende das variáveis `ASAAS_WEBHOOK_TOKEN` e `CRON_SECRET` na Vercel
-- [ ] **Teste de pagamento ponta a ponta no sandbox** (fatura de teste aberta; aguarda o webhook cadastrado)
+- [x] **Cadastro do webhook no Asaas** (`scripts/register-asaas-webhook.mjs`, 11 eventos, envio sequencial)
+- [x] **Fase 1 — planos por vidas** (migration 005, escolha em `/billing`, checkout com `planCode`, vencimento D+3)
+- [x] **Fase 2 — pagamento no site** (Pix QR Code/copia e cola, boleto linha digitável/PDF, cartão via Asaas). Pix e PDF do boleto aguardam o sandbox do Asaas voltar a responder para teste com dados reais
+- [ ] **Fase 3 — limite de vidas no agente Unimed** (migration 006 `plan_usage_lives`, status 9 "Fora do plano", aviso no upload, readmissão automática, carga grátis com 50 vidas)
+- [ ] **Fase 4 — upgrade (diferença proporcional) e downgrade (próximo ciclo)**
+- [ ] **Pix Automático** (estudo)
+- [ ] **Teste de pagamento ponta a ponta no sandbox** (fatura de teste aberta; webhook já cadastrado)
 - [ ] **Preços reais dos planos** (hoje fictícios) e revisão da faixa de funcionários (autodeclarada; futura conferência pela contagem real do RM)
 - [ ] **Tela de administrador do sistema:** `billing_settings` (carência etc.), planos e preços
-- [ ] **Limites por plano** em `entitlements.ts` (coligadas, operadores/visualizadores, módulos)
+- [ ] **Outros limites por plano** em `entitlements.ts` (coligadas, operadores/visualizadores, módulos); o limite de vidas é a Fase 3
 - [ ] **Política de estorno e chargeback:** hoje apenas o razão de cobranças é atualizado; falta definir o efeito no acesso
 - [ ] **Asaas de produção** (`ASAAS_API_URL`/`ASAAS_API_KEY`) e emissão de NFS-e
 - [ ] **Validar telefone no cadastro da empresa** (o Asaas recusa o cadastro do cliente com telefone inválido)

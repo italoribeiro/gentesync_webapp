@@ -13,7 +13,7 @@
  * Orquestra a tela de cobrança do módulo Coparticipação: carrega o resumo, dispara o checkout
  * (abre a fatura hospedada do Asaas) e acompanha sozinha o pagamento pendente. Somente o
  * `owner` pode assinar. A interface é composta por widgets reutilizáveis (`PageHeader`,
- * `StatusPill`, `AlertBanner`, `PlanCard`, `ChargesTable`); os textos e tons ficam em
+ * `StatusPill`, `AlertBanner`, `PlanSelector`, `PaymentPanel`, `ChargesTable`); os textos e tons ficam em
  * `modules/billing/billing-labels.ts` e o acompanhamento em `use-payment-watch.ts`.
  *
  * CHANGELOG:

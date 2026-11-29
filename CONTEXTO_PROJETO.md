@@ -14,7 +14,9 @@
 > como público: nunca escreva
 > pessoais ou dados reais de clientes.
 
-**Última atualização do contexto:** 28/11/2026 — commit `7948160` na `main` + correção de `agent_runs` (veja a seção 6 e o CHANGELOG).
+**Última atualização do contexto:** 29/11/2026. Fases 1 (planos por vidas) e 2 (pagamento Pix/boleto no site) concluídas
+e enviadas à `main`; **próximo trabalho: Fase 3** (limite de vidas no agente Unimed). Veja "Onde o trabalho parou" (seção 2)
+e o plano completo das fases na seção 10.
 
 ---
 
@@ -63,14 +65,17 @@ O produto nasceu como um componente **Java (WAR) embarcado no TOTVS Fluig**, rep
 TypeScript (seção 18).
 
 ### Modelo de negócio (decisões vigentes)
-- Cobrança por **assinatura mensal por módulo**, definida pela **faixa de funcionários** da empresa.
-- **Uma carga gratuita** por módulo (uma fatura processada até o envio ao RM); depois exige plano.
+- Cobrança por **assinatura mensal por módulo**. O **usuário escolhe o plano** em `/billing`; cada plano tem um
+  **limite de vidas por ciclo de cobrança** (decisão de 28/11/2026 com o Italo). A faixa de funcionários declarada no
+  cadastro é só uma **sugestão** de plano. Vidas acima do limite ficam **sem processamento** ("Fora do plano").
+- **Uma carga gratuita** por módulo (uma fatura processada até o envio ao RM), limitada ao menor plano (50 vidas, a
+  implementar na Fase 3); depois exige plano.
 - Provedor de pagamento: **Asaas** (sandbox hoje), isolado para permitir troca.
 - Cada **empresa (CNPJ)** é um cliente no Asaas, agrupado em **"GenteSync"**.
 
 ---
 
-## 2. Estado atual (snapshot em 28/11/2026)
+## 2. Estado atual (snapshot em 29/11/2026)
 
 | Área | Situação |
 | :--- | :--- |
@@ -85,14 +90,22 @@ TypeScript (seção 18).
 | Deploy na Vercel (`https://gentesync.vercel.app`) | ✅ No ar com o commit `7948160` |
 | Variáveis `ASAAS_WEBHOOK_TOKEN` e `CRON_SECRET` na Vercel | ✅ Cadastradas pelo Italo (valem a partir do próximo deploy) |
 | Webhook cadastrado no Asaas | ✅ Cadastrado em 28/11/2026 (`GenteSync`, 11 eventos, envio sequencial); já recebeu `PAYMENT_CREATED` real. Existe outro webhook, criado pelo Italo, para `/api/webhook/payments/asaas` (rota inexistente, 404): remover ou corrigir |
+| Interface em widgets reutilizáveis (padrão do Italo) | ✅ Pronto (`fd8832f`) |
+| **Fase 1** — planos por vidas escolhidos pelo usuário (migration 005, `PlanSelector`, checkout com `planCode`, vencimento D+3) | ✅ Pronto (`1f87372`), testado no sandbox |
+| **Fase 2** — pagamento no site: Pix e boleto (`PaymentPanel`, `/api/billing/payment`); cartão só na fatura do Asaas | ✅ Pronto (`5ea9550`). Boleto (linha digitável) testado com dados reais; **Pix e PDF do boleto não testados de ponta a ponta** porque o sandbox não responde (seção 15) |
+| **Fase 3** — limite de vidas no agente Unimed (status 9 "Fora do plano", carga grátis com 50 vidas) | ❌ Próximo trabalho (plano detalhado na seção 10) |
+| **Fase 4** — upgrade imediato com diferença proporcional, downgrade no próximo ciclo | ❌ Depois da Fase 3 |
 | Teste de pagamento ponta a ponta (fatura de teste aberta) | ❌ Pendente |
-| Preços reais, tela de administrador de billing, limites por plano, estorno/chargeback, Asaas produção, NFS-e | ❌ Backlog |
+| Preços reais, tela de administrador de billing, estorno/chargeback, Asaas produção, NFS-e, Pix Automático | ❌ Backlog |
 
 ### Onde o trabalho parou
-O código do billing está completo (checkout, webhook, reconciliação automática, autorrecuperação, APIs com 401/400). O webhook
-está cadastrado e já recebeu um evento real em produção. **Falta o teste de pagamento ponta a ponta:** a empresa de teste tem uma
-fatura em aberto no sandbox; ao ser paga (painel do sandbox), o webhook deve ativar a assinatura e liberar o módulo sozinho. Depois:
-remover/corrigir o webhook duplicado do Italo, definir os preços reais e seguir o ROADMAP.md.
+Em 29/11/2026 as Fases 1 e 2 da iniciativa "planos por vidas + pagamento no site" foram concluídas, validadas (`tsc`, `eslint`,
+`next build`, testes de renderização e chamadas reais ao sandbox com a sessão da empresa de teste) e enviadas à `main`.
+**Próximo passo: Fase 3** (seção 10, "Plano das fases"), começando pela migration 006 (`plan_usage_lives`) em modo ensaio.
+Pendências paralelas: (a) o sandbox do Asaas não gera QR Code Pix (`pixQrCode` devolve "erro desconhecido" após ~30 s) nem o
+PDF do boleto (`/b/pdf/...` não responde) para esta conta; o usuário cadastrou um dispositivo no painel em 29/11 mas não
+houve novo teste. Revalidar e, se persistir, o Italo abre chamado no Asaas; (b) teste de pagamento ponta a ponta;
+(c) webhook duplicado do Italo.
 ---
 
 ## 3. Ambientes e acessos (sem segredos)
@@ -155,13 +168,14 @@ src/
 │   ├── onboarding/                   # Cadastro empresarial completo
 │   ├── api/
 │   │   ├── agents/unimed/            # upload, staging, audit-chunk, sync-history-chunk, sync-envelope-chunk, revert-envelope
-│   │   ├── billing/{checkout,summary,sync}/
+│   │   ├── billing/{checkout,summary,sync,payment}/   # payment = dados de Pix/boleto da cobrança em aberto
 │   │   ├── cron/billing-sync/        # Rotina agendada (Vercel Cron)
 │   │   ├── webhooks/billing/         # Webhook do Asaas (público, autenticado por token)
 │   │   ├── dashboard/summary/  auth/permissions/  onboarding/  settings/{rm,rm/test,team}/
 │   └── page.tsx robots.ts sitemap.ts manifest.ts layout.tsx   # Landing + SEO
 ├── components/                       # Widgets compartilhados (kebab-case): view-card, alert-banner, status-pill, page-header,
-│                                     #   empty-state, sidebar-nav-link, sidebar-module-group, dashboard-sidebar
+│                                     #   empty-state, sidebar-nav-link, sidebar-module-group, dashboard-sidebar,
+│                                     #   copy-field, segmented-control
 ├── lib/
 │   ├── supabase/{client,server,admin}.ts   # server.ts: createClient (com io()) e getActiveOrgContext
 │   ├── rbac.ts rbac-guard.ts               # Papéis e permissões
@@ -171,16 +185,17 @@ src/
 │   ├── audit-log.ts crypto.ts
 │   ├── rm/{client,lookup,health-history,pay-envelope}.ts   # SDK do TOTVS RM (portado do Java)
 │   └── billing/
-│       ├── asaas/{client,customers,subscriptions}.ts       # TODO o código específico do Asaas
-│       ├── plans.ts checkout.ts charges.ts webhook.ts sync.ts reconcile.ts
+│       ├── asaas/{client,customers,subscriptions,payments}.ts   # TODO o código específico do Asaas
+│       ├── plans.ts checkout.ts charges.ts webhook.ts sync.ts reconcile.ts open-charge.ts
 ├── modules/                          # Regras de negócio PURAS (sem I/O) — testáveis
-│   ├── billing/{module-access,billing-state,asaas-mapping,reconcile-policy,entitlements}.ts
+│   ├── billing/{module-access,billing-state,asaas-mapping,reconcile-policy,entitlements,billing-labels}.ts
 │   ├── navigation/module-registry.ts # Módulos e itens de menu como dados
 │   ├── unimed/{parser,map-reduce,run-status}.ts
 │   ├── dashboard/summary.service.ts  onboarding/{validators,lookup.service}.ts  team/  auth/
 └── services/                         # Clientes HTTP tipados consumidos pela UI
 scripts/register-asaas-webhook.mjs    # Provisionamento do webhook (idempotente; --apply)
-supabase/migrations/001..004_*.sql    # Ver seção 6
+scripts/apply-migration.mjs           # Aplica migration pela Management API: ensaio por padrão, --apply para gravar
+supabase/migrations/001..005_*.sql    # Ver seção 6
 vercel.json                           # Cron diário
 ```
 
@@ -195,6 +210,10 @@ vercel.json                           # Cron diário
   `trial_ends_at`, `create_tenant_for_user`) está dentro da 001.
 - `003_security_hardening.sql`: remove `authenticated_insert_organizations` e `authenticated_insert_own_membership`.
 - `004_billing_foundation.sql`: tabelas de billing, triggers de imutabilidade, RLS e `claim_free_load`.
+- `005_plans_by_lives.sql` (**aplicada em 28/11/2026**): `plans.max_lives` (limite de vidas; `null` = sem limite numérico) e
+  `plans.sort_order`; renomeia os planos para "Coparticipação · até N vidas". Aplicar migrations com
+  `node scripts/apply-migration.mjs --file supabase/migrations/NNN_x.sql [--verify "<sql>"]` (ensaio: roda e desfaz) e,
+  depois de aprovado, o mesmo comando com `--apply`.
 - **Há *drift*:** o banco real tem colunas/tabelas/funções que nenhum arquivo cria (`audit_logs`, vários campos de
   `organizations` como `cep`/`faixa_funcionarios`, colunas legadas de `unimed_staging`, RPCs de equipe). Para ver o
   schema real, consulte o banco (Management API ou OpenAPI do PostgREST), não só as migrations.
@@ -209,7 +228,7 @@ vercel.json                           # Cron diário
 | `agent_runs` | Uma linha por carga: `agent_slug`, `reference_key` (= `num_contrato`), `status`, `total_rows`, `total_amount`, `metadata` (`arquivo`, `statusCounts`...). Único por `(organization_id, agent_slug, reference_key)` |
 | `audit_logs` | Trilha de auditoria (INSERT por membro; SELECT só `owner`/`admin`). Hoje só a rota de equipe escreve nela |
 | `employee_ranges` | `code` (`ate_50`, `51_200`, `201_500`, `501_1500`, `acima_1500`) ↔ `label` (texto exato do onboarding) |
-| `plans` | Por módulo e faixa: `price_cents`, `billing_cycle`, `checkout_enabled` (false = "sob consulta"). **Preços fictícios** |
+| `plans` | Por módulo: `code`, `name`, `price_cents`, `billing_cycle`, `checkout_enabled` (false = "sob consulta"), `max_lives`, `sort_order`, `employee_range_code` (faixa que o plano **sugere**). Planos: `copart_ate_50` (50 vidas, R$ 99), `copart_51_200` (200, R$ 199), `copart_201_500` (500, R$ 399), `copart_501_1500` (1.500, R$ 799), `copart_acima_1500` (sob consulta). **Preços fictícios** |
 | `module_subscriptions` | Uma por `(organization_id, module_slug)`: `status` (`inactive`, `pending`, `active`, `past_due`, `canceled`), `provider`, `external_customer_id`, `external_subscription_id`, `current_period_end`, `past_due_since`, `canceled_at`, **`free_run_id`/`free_load_claimed_at`/`free_load_completed_at`** (sem FK, de propósito: estornar a execução não devolve a carga grátis) |
 | `billing_settings` | Chave/valor editável (hoje `grace_days_past_due = 5`, provisório) |
 | `billing_events` | Webhooks recebidos; único `(provider, external_event_id)` (idempotência); `processed_at`, `processing_error` |
@@ -269,6 +288,7 @@ vercel.json                           # Cron diário
 | 6 | Erro histórico | RM recusou (disjuntor se período/folha fechada) |
 | 7 | Envelope OK | Lançado em `FopLancExternoData` (`PFMOVTEMP`); `recibo_rm` guarda a chave para reversão |
 | 8 | Erro envelope | RM recusou |
+| 9 | **Fora do plano** (a implementar na Fase 3) | Upload: a vida passou do limite do plano no ciclo. Não é processada; volta a 1 após upgrade/pagamento/novo ciclo. Não precisa de DDL (a coluna é numérica) |
 Reversão ("botão de pânico"): DELETE no RM, 7 volta para 5.
 
 ### Rotas (todas por lotes/chunks, por limite de tempo serverless)
@@ -311,13 +331,58 @@ Regras puras em `modules/billing/module-access.ts`; aplicação no servidor em `
 ## 10. Billing e Asaas
 
 ### Plano e preço (por vidas, escolhido pelo usuário)
-O usuário **escolhe** o plano em `/billing`. `organizations.faixa_funcionarios` é só **sugestão** (selo "Sugerido").
-Cada plano tem `plans.max_lives` (migration 005): R$ 99 (até 50 vidas), 199 (200), 399 (500), 799 (1.500); "acima de 1.500"
-é **sob consulta** (sem checkout). Preços **fictícios**. **Vida** = pessoa (titular ou dependente) com coparticipação nas faturas
-do ciclo de cobrança. Enforcement do limite no agente Unimed: **Fase 3 (pendente)**; carga grátis limitada a 50 vidas (pendente).
-O servidor valida o `planCode` e usa sempre o preço do banco.
+O usuário **escolhe** o plano em `/billing` (`PlanSelector` + `PlanOptionCard`). `organizations.faixa_funcionarios` é só
+**sugestão** (selo "Sugerido", via `suggestPlanForOrganization` em `lib/billing/plans.ts`). Cada plano tem `plans.max_lives`
+(migration 005): R$ 99 (até 50 vidas), 199 (200), 399 (500), 799 (1.500); "acima de 1.500" é **sob consulta** (sem checkout).
+Preços **fictícios**. O servidor valida o `planCode` e usa sempre o preço do banco (nunca o do navegador).
+`/api/billing/summary` devolve `plans[]`, `suggestedPlanCode`, `currentPlanCode`, `rangeLabel`, `subscription`, `charges`.
+
+### Plano das fases "planos por vidas + pagamento no site" (decisões do usuário e do Italo, 28/11/2026)
+**Decisões fechadas (não reabrir sem o usuário):**
+- **Vida** = pessoa que aparece com coparticipação nas faturas (titular ou dependente que usou o plano). **Não** é o nº de
+  titulares nem de funcionários.
+- Contagem = **pessoas únicas no ciclo de cobrança, somando todas as faturas** do ciclo; o contador **zera a cada ciclo**.
+  Chave do ciclo: `'P:' + current_period_end` (data) quando há assinatura; `'M:' + aaaa-mm` sem assinatura; `'FREE'` na carga grátis.
+- Excedente: **aviso prévio** no upload (quantas ficam de fora) e status **9 "Fora do plano"**; admissão na **ordem da
+  planilha**; o usuário sabe quantas ficaram de fora. Readmissão automática 9 → 1 após pagamento/upgrade ou novo ciclo.
+- **Carga grátis limitada ao menor plano (50 vidas).** Organizações sem `plan_id` (ativadas à mão, `provider = 'manual'`)
+  = **sem limite**.
+- Mantidas as 5 faixas; o limite fica em `plans`. **Só mensal** por enquanto. Upgrade **imediato** cobrando a **diferença
+  proporcional**; downgrade **no próximo ciclo**.
+- Pagamento no site: Pix e boleto (vencimento **D+3**); **cartão só pela fatura do Asaas** (decisão de segurança/PCI: não
+  replicar o formulário de cartão do Ekonomi); a fatura do Asaas fica sempre como alternativa. **Pix Automático:** estudar
+  depois, com calma (faltam insumos).
+- Referência de pagamento no site: projeto do Italo `C:\git_gentesync\ekonomi` (`src/app/api/asaas/subscribe/route.ts`).
+
+**Fase 1 ✅ (`1f87372`)** — migration 005, catálogo de planos, `startCheckout(ctx, moduleSlug, planCode)` (reaproveita a
+fatura só se `subscription.plan_id === plan.id`; plano diferente antes de pagar ⇒ `discardEmptySubscription` e recria),
+`addDaysToDate`, UI de escolha.
+
+**Fase 2 ✅ (`5ea9550`)** — ver "Pagamento no site" abaixo.
+
+**Fase 3 ❌ (próxima) — limite de vidas no agente Unimed.** Desenho aprovado:
+1. Migration **006** (aditiva, ensaio antes): tabela `plan_usage_lives(organization_id, module_slug, cycle_key, life_key,
+   reference_key /* num_contrato */, created_at)`, único em `(organization_id, module_slug, cycle_key, life_key, reference_key)`,
+   RLS ligada e acesso só pela `service_role`. Vidas usadas no ciclo = `count(distinct life_key)`.
+2. Regra pura `src/modules/unimed/plan-limit.ts`: `lifeKey(linha)` = dígitos de `cpf_titular` + `|` + nome normalizado
+   (`nome_usou` ou, se vazio, `nome_titular`; sem acento, maiúsculo, espaços simples); `allocateLives(linhas, jáUsadas, limite)`
+   devolve quais linhas entram (ordem da planilha; vida já contada no ciclo não consome limite de novo) e quais vão para 9.
+   Validar com script de asserts.
+3. Aplicar no **upload** (`api/agents/unimed/upload`): calcular o ciclo, gravar as vidas admitidas, inserir excedentes com
+   status 9 e devolver `plano: { limite, usadas, novasAdmitidas, foraDoPlano }`; banner (widget) na tela do agente com o aviso.
+4. Estorno de um contrato (`DELETE staging`) remove as linhas de `plan_usage_lives` com aquele `reference_key`.
+5. `releaseOutOfPlanRows(org, módulo)`: após pagamento confirmado/upgrade (webhook/sync) ou novo ciclo, readmite 9 → 1 até o
+   novo limite.
+6. Incluir o 9 em `STAGING_STATUSES`, `modules/unimed/run-status.ts` e no resumo do Dashboard/Histórico (conta como
+   "fora do plano", não como pendente).
+
+**Fase 4 ❌ — upgrade/downgrade.** Migration 007 (ou junto da 006): `module_subscriptions.pending_plan_id`,
+`pending_plan_effective_at`; `billing_expected_charges.charge_kind` (ex.: `subscription`, `proration`) e ajustar o índice único
+`uq_expected_charges_period` para incluir o tipo. Upgrade: cobrança avulsa da diferença proporcional + troca imediata do
+valor da assinatura no Asaas; downgrade: agenda para o próximo ciclo.
+
 ### Checkout (`lib/billing/checkout.ts`)
-1. Valida o plano escolhido (`planCode`); 2. garante a linha em `module_subscriptions`; 3. se já existe assinatura no provedor: **devolve a fatura em aberto (pendente ou vencida)** se o plano for o mesmo (plano diferente: descarta e recria); se a assinatura ficou
+1. Valida o plano escolhido (`planCode`; inexistente ou sob consulta ⇒ 422; sem `planCode` ⇒ 400); 2. garante a linha em `module_subscriptions`; 3. se já existe assinatura no provedor: **devolve a fatura em aberto (pendente ou vencida)** se o plano for o mesmo (plano diferente: descarta e recria); se a assinatura ficou
 vazia (sem fatura e sem pagamento, ex.: cobrança apagada no painel do Asaas) **descarta no provedor e recria**; se já foi
 paga, apenas atualiza o acesso; 4. `ensureAsaasCustomer`: busca por `externalReference=gentesync:org:<id>` e só então cria
 (`groupName: "GenteSync"`, sem duplicar mesmo após timeout; envia telefones e endereço); 5. cria a assinatura
@@ -330,12 +395,23 @@ A assinatura continua `billingType: UNDEFINED`. O painel "Pagar fatura" busca a 
 vencimento mais antigo) da assinatura da organização ativa (o id nunca vem do navegador) e mostra: **Pix** via
 `GET /payments/{id}/pixQrCode` (imagem base64 + copia e cola; a imagem não vai para a auditoria), **boleto** via
 `GET /payments/{id}/identificationField` + `bankSlipUrl`, e **cartão somente na fatura hospedada do Asaas** (fora do escopo
-PCI). A confirmação continua pelo webhook + `usePaymentWatch`. Somente `owner`. **Sandbox:** em 29/11/2026 o `pixQrCode`
-da conta compartilhada devolvia "erro desconhecido" para qualquer cobrança (até avulsa); a tela cai no aviso com
-"Tentar novamente" e o link da fatura. Revalidar o Pix quando o sandbox voltar.
+PCI). A confirmação continua pelo webhook + `usePaymentWatch`. Somente `owner`. UI: `billing/components/PaymentPanel.tsx`
+(abas Pix | Boleto | Cartão com `SegmentedControl`), `PixPaymentView`, `BoletoPaymentView`, `HostedInvoiceNotice`; dados pelo
+hook `billing/use-open-charge-payment.ts` (carrega a cobrança e o Pix ao montar; boleto sob demanda; o painel é remontado com
+outra `key` após novo checkout). O botão "Assinar" só cria a assinatura (não abre nova aba); com fatura em aberto do plano
+escolhido o botão some e o pagamento fica no painel. Resposta de `summary` usa `chargeStatus` (não `status`, que é o
+`SUCESSO`/`ERRO` da rota). A rota usa `unstable_rethrow` no `catch` para não engolir erros internos do Next no build.
+**Sandbox (29/11/2026):** `pixQrCode` devolve "Ocorreu um erro desconhecido" após ~30 s para qualquer cobrança da conta
+(inclusive avulsa PIX criada só para teste) e o PDF do boleto (`bankSlipUrl`, `/b/pdf/...`) não responde; linha digitável
+e fatura hospedada funcionam. A conta está aprovada e tem chave Pix ativa; o Ekonomi gerava Pix nela em julho. Na tela,
+falha vira aviso com "Tentar novamente" e o link da fatura. Testar o pagamento de QR Code no sandbox exige **outra conta
+sandbox com saldo** pagando o payload via `POST /v3/pix/qrCodes/pay` (doc "Testar pagamento de QRCodes Pix" do Asaas).
+
 ### Auditoria de chamadas (`lib/billing/asaas/client.ts`)
 Toda chamada ao Asaas grava antes em `billing_provider_requests` (operação, método, rota, payload sem credenciais,
 usuário) e depois a resposta (status, corpo, tempo, erro, id devolvido). Nunca chame o Asaas sem passar por aí.
+`AsaasCall.auditResponse` permite reduzir respostas volumosas antes de gravar (usado no QR Code Pix: grava só a validade).
+Tempo limite padrão: 20 s.
 
 ### Estado de cobrança (`modules/billing/billing-state.ts`, puro e monotônico)
 - Status Asaas → local: `RECEIVED/CONFIRMED/RECEIVED_IN_CASH` → `confirmed`; `OVERDUE` → `overdue`; `REFUNDED...` →
@@ -364,23 +440,32 @@ criada há <45 dias) · 2 em atraso · 3 ativa com renovação em ≤3 dias ou v
 frequente editando o `vercel.json`.
 
 ### Dados de referência do sandbox
-Grupo "GenteSync"; webhooks da conta (2) pertencem ao outro produto — **não alterar**. A API de criação de webhook
-exige `authToken` de 32–255 caracteres sem espaços e sem sequências simples.
+Grupo "GenteSync"; a conta é **compartilhada** com o Ekonomi (do Italo). Webhooks da conta: o nosso (`GenteSync`, id
+`3cefed70-...`, `/api/webhooks/billing`), os do Ekonomi (**não alterar**) e um duplicado criado pelo Italo, "GenteSync
+Pagamentos", para `/api/webhook/payments/asaas` (rota inexistente, 404: remover ou corrigir). O usuário tem acesso ao
+painel do sandbox como usuário convidado da conta do Italo. A API de criação de webhook exige `authToken` de 32–255
+caracteres sem espaços e sem sequências simples.
 
 ---
 
 ## 11. Dados de teste e ferramentas
 
 - **Empresa de teste:** `EMPRESA TESTE CARGA GRATIS`, CNPJ fictício `11.222.333/0001-81` (válido pelo módulo 11), faixa
-  "51 a 200 funcionários" (plano R$ 199). Estado atual: fatura fictícia `TESTE-0001` (12 linhas: 10 no envelope, 1
-  demitido, 1 não localizado) já processada, ou seja, **carga gratuita consumida**; e uma assinatura Asaas **pendente**
-  com a fatura de teste aberta (`https://sandbox.asaas.com/i/0_9i5cbqffeu370n`; a anterior foi apagada no painel e recriada). **O login e a senha estão com o
-  usuário** (não os registre aqui). Telefones de teste seguem o padrão brasileiro `8599` + 7 dígitos.
+  "51 a 200 funcionários" (plano sugerido: até 200 vidas). Estado em 29/11/2026: fatura fictícia `TESTE-0001` (12 linhas: 10 no
+  envelope, 1 demitido, 1 não localizado) já processada, ou seja, **carga gratuita consumida** (`free_consumed`); assinatura
+  Asaas **pendente** do plano **até 200 vidas** (`sub_anb9eopsnxfv5k98`) com a fatura `pay_0_9ffm7ibvoojbxz` (R$ 199, vence
+  01/12/2026, `https://sandbox.asaas.com/i/0_9ffm7ibvoojbxz`). As faturas anteriores foram canceladas pelos testes de troca de
+  plano (comportamento esperado). **O login e a senha estão com o usuário** (não os registre aqui). Telefones de teste seguem o
+  padrão brasileiro `8599` + 7 dígitos.
 - **Organizações já existentes** (dados de teste do usuário): ativadas manualmente (`module_subscriptions` com
   `provider = 'manual'`); só uma tem `rm_connections` (RM em nuvem TOTVS).
-- **Scripts auxiliares** usados na sessão ficaram em `%TEMP%` (fora do git): seed/reset da empresa de teste, e2e do
-  checkout/webhook/cron, verificações de regras puras. Podem ser recriados; a ideia é versionar em `scripts/` quando
-  fizer sentido. Já versionado: `scripts/register-asaas-webhook.mjs`.
+- **Scripts auxiliares** usados na sessão ficaram em `%TEMP%` (fora do git, podem ter sido apagados): seed/reset da empresa
+  de teste (`gs_seed_test_org.js seed|reset`), e2e com sessão real (`gs_e2e_plans.js`: monta o cookie da Supabase e chama
+  `/api/billing/summary`, `checkout` com `planCode` e `payment?method=`), renderização de componentes no servidor
+  (`gs_render_check.cjs`, `gs_render_plans.cjs`, `gs_render_payment.cjs`: transpila `.tsx` com `typescript`, renderiza com
+  `react-dom/server` e confere o HTML com `node:assert`). Rodar com `NODE_PATH=<projeto>\node_modules`. Podem ser recriados;
+  a ideia é versionar em `scripts/` quando fizer sentido. Já versionados: `scripts/register-asaas-webhook.mjs` e
+  `scripts/apply-migration.mjs`.
 - **Testes das regras puras:** o projeto **não tem executor de testes**. As regras de `src/modules/**` são puras e foram
   validadas com scripts descartáveis rodados pelo Node 22 (`node --experimental-strip-types` é padrão no 22.18+):
   `import` direto do `.ts`, com asserts de `node:assert`. Considerar adotar Vitest (decisão pendente).
@@ -396,8 +481,10 @@ exige `authToken` de 32–255 caracteres sem espaços e sem sequências simples.
 2. Configura **Conexão TOTVS RM** (`/settings/rm`), livre de assinatura.
 3. **Carga gratuita:** importa a planilha → audita → grava histórico → envia à folha. Ao concluir, o agente ganha
    cadeado; o histórico permanece em leitura.
-4. `/billing`: vê o plano da faixa, clica "Assinar e pagar" → abre a fatura do Asaas → paga → a tela acompanha e libera
-   o módulo sozinha (webhook em segundos; tela a cada 15 s; rotina diária).
+4. `/billing`: escolhe o plano por vidas (o da faixa aparece como "Sugerido") e clica "Assinar até N vidas" → aparece o
+   painel "Pagar fatura" com Pix (QR Code/copia e cola), boleto (linha digitável/PDF) ou cartão (página do Asaas) → paga →
+   a tela acompanha e libera o módulo sozinha (webhook em segundos; tela a cada 15 s; rotina diária). Trocar de plano antes
+   de pagar descarta a fatura anterior e cria outra.
 
 ---
 
@@ -406,9 +493,11 @@ exige `authToken` de 32–255 caracteres sem espaços e sem sequências simples.
 - **Camadas:** regras em `.ts` (`src/modules`, `src/lib`); `.tsx` só UI. Arquivos e pastas em **kebab-case**.
 - **Widgets de interface (padrão do Italo, `<ViewCard>`):** toda interface nova nasce como componente reutilizável.
   - **Compartilhados** (usados em mais de uma tela) ficam em `src/components/<kebab-case>.tsx`: `ViewCard` (cartão), `AlertBanner`,
-    `StatusPill`, `PageHeader`, `EmptyState`, `SidebarNavLink`, `SidebarModuleGroup`, `DashboardSidebar`.
-  - **Específicos de uma tela** ficam em `<tela>/components/<PascalCase>.tsx` (ex.: `UploadDropzone`, `PlanCard`,
-    `ChargesTable`, `BatchesTable`, `BatchIntegrationBadge`).
+    `StatusPill`, `PageHeader`, `EmptyState`, `SidebarNavLink`, `SidebarModuleGroup`, `DashboardSidebar`, `CopyField`,
+    `SegmentedControl`.
+  - **Específicos de uma tela** ficam em `<tela>/components/<PascalCase>.tsx` (ex.: `UploadDropzone`, `PlanSelector`,
+    `PlanOptionCard`, `PaymentPanel`, `PixPaymentView`, `BoletoPaymentView`, `HostedInvoiceNotice`, `ChargesTable`,
+    `BatchesTable`, `BatchIntegrationBadge`).
   - **`page.tsx` só orquestra:** estado, chamadas a `services` e composição de widgets. Textos, tons e regras ficam em
     `src/modules/**.ts` (ex.: `billing-labels.ts`); lógica de efeito/estado reaproveitável vira hook em `<tela>/use-*.ts`.
   - **Contrato de cada componente:** cabeçalho JSDoc completo, `interface NomeProps`, `export function Nome`, sem regra de
@@ -444,6 +533,12 @@ exige `authToken` de 32–255 caracteres sem espaços e sem sequências simples.
 - `.env.local`: o `$` da chave do Asaas precisa de `\`. Scripts Node que leem o arquivo cru devem remover a barra.
 - Chaves do Supabase/Asaas em `.env.local` mudam só com *reload* do servidor; confira com um *probe*.
 - PostgREST: inserir em lote objetos com chaves diferentes preenche as ausentes com `null` (quebra NOT NULL).
+- **`react-hooks/set-state-in-effect`** (lint do projeto) proíbe `setState` síncrono dentro de `useEffect`: busque dados no
+  efeito e grave o estado só no `.then`, ou dispare a busca no evento (clique); para "resetar", remonte o componente com `key`.
+- **Rotas com `try/catch` que leem cookies:** no build (Cache Components) o Next lança um erro interno para sair da
+  pré-renderização; chame `unstable_rethrow(error)` (de `next/navigation`) no início do `catch` para não registrá-lo como falha.
+- **PowerShell:** `Select-String` não tem `-Recurse` (use `git grep`); em comandos, caminhos com `(dashboard)` precisam de aspas
+  simples (senão o PS tenta executar `dashboard`).
 
 **Git**
 - `origin` HTTPS não autentica sem terminal interativo: use a URL SSH (seção 3). Depois de enviar por URL, o
@@ -483,6 +578,10 @@ exige `authToken` de 32–255 caracteres sem espaços e sem sequências simples.
 10. Telefone inválido no cadastro faz o Asaas recusar o cliente (o usuário decidiu validar no cadastro da empresa).
 11. Bugs herdados do Java: validação de CPF sem dígito verificador; rota/sentença de consulta SQL do RM divergentes
     entre seed e código (`IR_ASU_002/003`, `IR_SAU_3`); ODataParser frágil (não aplicável ao SaaS).
+12. **Sandbox do Asaas sem Pix/PDF de boleto** (29/11/2026): ver seção 10, "Pagamento no site". Não é bug do código, mas o
+    Pix do painel **nunca foi visto funcionando com dados reais**. Opção oferecida ao usuário e ainda não decidida: o servidor
+    conferir o PDF com tempo limite antes de exibir o link ("PDF indisponível, use a linha digitável").
+13. A faixa de funcionários (`organizations.faixa_funcionarios`) agora só sugere o plano; nada mais depende dela para cobrar.
 
 **Decisões pendentes (perguntar ao usuário)**
 - Preços reais dos planos e quem pode alterá-los (tela de administrador do sistema).
@@ -498,12 +597,20 @@ exige `authToken` de 32–255 caracteres sem espaços e sem sequências simples.
 
 ## 16. Próximos passos (em ordem)
 
-1. **Teste de pagamento ponta a ponta:** abrir a fatura de teste no sandbox (`/billing` da empresa de teste ou o link da seção 11), confirmar
-   o recebimento no painel e verificar: `billing_events` com `PAYMENT_CONFIRMED`/`PAYMENT_RECEIVED` processado,
-   `billing_expected_charges.status = confirmed`, assinatura `active` e módulo liberado. Testar também o cron com `CRON_SECRET`.
-2. **Webhook duplicado do Italo** (`/api/webhook/payments/asaas`, 404): remover ou criar a rota.
-3. Tratar o item 2 do backlog (lint) e atualizar o `README.md`.
-4. Seguir o `ROADMAP.md`: tela de administrador de billing, limites por plano, política de estorno, Asaas de produção, LGPD (Sprint 2),
+1. **Fase 3 — limite de vidas no agente Unimed** (desenho completo na seção 10): migration 006 em ensaio → aprovar → aplicar;
+   `modules/unimed/plan-limit.ts` com asserts; enforcement no upload (status 9 + resposta `plano`); banner na tela do agente;
+   liberação de vidas no estorno; `releaseOutOfPlanRows`; status 9 em `STAGING_STATUSES`/`run-status`/resumos; carga grátis
+   com 50 vidas. Build Gate, commit local, perguntar antes do push.
+2. **Revalidar Pix e PDF do boleto no sandbox** (`GET /api/billing/payment?method=pix` com a sessão da empresa de teste). Se
+   continuar falhando, o Italo abre chamado no Asaas (ids: `pay_0_9ffm7ibvoojbxz` e `pay_0_o8n05yuokfrtfy`).
+3. **Teste de pagamento ponta a ponta:** pagar a fatura de teste (painel do sandbox ou, com OK do usuário, simulação por API)
+   e verificar: `billing_events` com `PAYMENT_CONFIRMED`/`PAYMENT_RECEIVED` processado, `billing_expected_charges.status =
+   confirmed`, assinatura `active`, módulo liberado e o painel "Pagar fatura" sumindo sozinho.
+4. **Fase 4** (upgrade proporcional/downgrade no próximo ciclo; seção 10).
+5. **Webhook duplicado do Italo** (`/api/webhook/payments/asaas`, 404): remover ou criar a rota.
+6. Preços reais; Pix Automático (estudar); lint pré-existente (item 2 do backlog); atualizar o `README.md`; revogar o
+   `SUPABASE_ACCESS_TOKEN`.
+7. Seguir o `ROADMAP.md`: tela de administrador de billing, política de estorno, Asaas de produção, LGPD (Sprint 2),
    módulo-pai multi-operadora (Sprint 3) etc.
 
 ---
@@ -540,6 +647,13 @@ Documentação do legado: `C:\git_gentesync\gentesync\CONTEXTO_PROJETO.md` (WAR 
 ---
 
 ## 19. Changelog do contexto
+
+- **2026-11-29 (planos por vidas + pagamento no site)** — Fases 1 e 2 concluídas e enviadas: planos por vidas escolhidos pelo
+  usuário (migration 005, `PlanSelector`, checkout com `planCode`, vencimento D+3) e painel "Pagar fatura" (Pix, boleto,
+  cartão via Asaas; `/api/billing/payment`). Registrados: todas as decisões do usuário/Italo sobre vidas, ciclo, excedente,
+  carga grátis, upgrade/downgrade e cartão; o desenho detalhado das Fases 3 e 4; a falha do sandbox no Pix/PDF; novas
+  armadilhas (lint `set-state-in-effect`, `unstable_rethrow`, PowerShell). Commits: `fd8832f` (widgets), `1f87372` (Fase 1),
+  `5ea9550` (Fase 2).
 
 - **2026-11-28 (widgets)** — Interface refatorada para o padrão de widgets reutilizáveis do Italo (`ViewCard` etc.); `billing` e `history` viraram composição de componentes, o menu foi dividido em `SidebarNavLink`/`SidebarModuleGroup` e os banners do Dashboard usam `AlertBanner`. Regra registrada na seção 13.
 
