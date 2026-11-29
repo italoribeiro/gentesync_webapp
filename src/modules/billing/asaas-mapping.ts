@@ -5,7 +5,7 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    28/11/2026
- * VERSÃO:  1.0.0
+ * VERSÃO:  1.1.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Funções puras (sem I/O) usadas na integração com o Asaas:
@@ -19,6 +19,7 @@
  *
  * CHANGELOG:
  * - [28/11/2026] v1.0.0: Criação do mapeamento puro para o Asaas.
+ * - [28/11/2026] v1.1.0: `addDaysToDate` (vencimento em D+3).
  * =========================================================================================
  */
 
@@ -55,6 +56,14 @@ export function dateInSaoPaulo(date: Date): string {
     month: "2-digit",
     day: "2-digit",
   }).format(date);
+}
+
+/**
+ * Soma dias a uma data AAAA-MM-DD (aritmética em UTC, sem efeito de horário de verão).
+ */
+export function addDaysToDate(date: string, days: number): string {
+  const [year, month, day] = date.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
 }
 
 /** Competência (AAAA-MM) a partir de uma data de vencimento AAAA-MM-DD. */

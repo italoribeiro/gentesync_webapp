@@ -7,7 +7,7 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    28/11/2026
- * VERSÃO:  3.0.0
+ * VERSÃO:  4.0.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Orquestra a tela de cobrança do módulo Coparticipação: carrega o resumo, dispara o checkout
@@ -22,6 +22,7 @@
  * - [28/11/2026] v2.1.0: Acompanhamento automático do pagamento pendente (sem etapa manual).
  * - [28/11/2026] v3.0.0: Refatorada em widgets reutilizáveis; regra de texto em `.ts` e hook
  *   `usePaymentWatch`.
+ * - [28/11/2026] v4.0.0: Escolha do plano por vidas (`PlanSelector`); checkout recebe o plano.
  * =========================================================================================
  */
 
@@ -31,13 +32,9 @@ import { AlertBanner } from "@/components/alert-banner";
 import { PageHeader } from "@/components/page-header";
 import { StatusPill } from "@/components/status-pill";
 import { ChargesTable } from "./components/ChargesTable";
-import { PlanCard } from "./components/PlanCard";
+import { PlanSelector } from "./components/PlanSelector";
 import { usePaymentWatch } from "./use-payment-watch";
-import {
-  ACCESS_PRESENTATION,
-  PLAN_FEATURES,
-  PLAN_PROBLEM_TEXT,
-} from "@/modules/billing/billing-labels";
+import { ACCESS_PRESENTATION, PLAN_FEATURES } from "@/modules/billing/billing-labels";
 import {
   fetchBillingSummary,
   requestCheckout,
@@ -50,6 +47,7 @@ export default function BillingPage() {
   const [error, setError] = useState<string | null>(null);
   const [paying, setPaying] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [chosenCode, setChosenCode] = useState<string | null>(null);
 
   useEffect(() => {
     fetchBillingSummary()
@@ -73,16 +71,25 @@ export default function BillingPage() {
     }
   });
 
+  // Plano escolhido: a escolha do usuário; senão o plano atual, o sugerido ou o primeiro disponível.
+  const selectedCode =
+    chosenCode ??
+    summary?.currentPlanCode ??
+    summary?.suggestedPlanCode ??
+    summary?.plans.find((plan) => plan.checkoutEnabled)?.code ??
+    null;
+
   /**
    * Inicia o checkout e abre a fatura do Asaas em uma nova aba.
    */
   async function handleCheckout() {
+    if (!selectedCode) return;
     setPaying(true);
     setError(null);
     setNotice(null);
 
     try {
-      const result = await requestCheckout();
+      const result = await requestCheckout(selectedCode);
 
       if (result.invoiceUrl) {
         window.open(result.invoiceUrl, "_blank", "noopener,noreferrer");
@@ -121,14 +128,15 @@ export default function BillingPage() {
   const isActive =
     summary.access.state === "subscribed" || summary.access.state === "past_due_grace";
   const awaitingPayment =
-    summary.subscription?.status === "pending" && summary.subscription.hasProviderSubscription;
-  const checkoutEnabled = Boolean(summary.plan?.checkoutEnabled);
+    summary.subscription?.status === "pending" &&
+    summary.subscription.hasProviderSubscription &&
+    selectedCode === summary.currentPlanCode;
 
   const hint = isActive
     ? "Sua assinatura está em vigor."
     : awaitingPayment
       ? "Aguardando a confirmação do pagamento. Esta página acompanha automaticamente e libera o módulo assim que for confirmado."
-      : "Escolha Pix, boleto ou cartão na fatura do Asaas.";
+      : "Escolha o plano e pague por Pix, boleto ou cartão na fatura do Asaas.";
 
   return (
     <div className="max-w-4xl space-y-8">
@@ -148,18 +156,19 @@ export default function BillingPage() {
       {error && <AlertBanner variant="error">{error}</AlertBanner>}
       {notice && <AlertBanner variant="success">{notice}</AlertBanner>}
 
-      <PlanCard
-        planName={summary.plan?.name ?? null}
+      <PlanSelector
+        plans={summary.plans}
+        selectedCode={selectedCode}
+        suggestedCode={summary.suggestedPlanCode}
+        currentCode={summary.currentPlanCode}
         rangeLabel={summary.rangeLabel}
-        priceCents={summary.plan?.priceCents ?? null}
-        checkoutEnabled={checkoutEnabled}
-        problemText={summary.planProblem ? PLAN_PROBLEM_TEXT[summary.planProblem] : null}
         features={PLAN_FEATURES}
         hint={hint}
-        showPayButton={checkoutEnabled && !isActive}
+        showPayButton={!isActive}
         canManageBilling={summary.canManageBilling}
         awaitingPayment={awaitingPayment}
         paying={paying}
+        onSelect={setChosenCode}
         onCheckout={handleCheckout}
       />
 

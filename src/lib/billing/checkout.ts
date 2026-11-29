@@ -5,11 +5,11 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    28/11/2026
- * VERSÃO:  1.1.0
+ * VERSÃO:  2.0.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Inicia (ou retoma) a assinatura de um módulo para a organização:
- * 1. Resolve o plano pela faixa de funcionários; "sob consulta" não tem checkout.
+ * 1. Valida o plano escolhido pelo usuário (preço e limite vêm do banco); "sob consulta" não tem checkout.
  * 2. Garante a linha em `module_subscriptions` (uma por organização e módulo).
  * 3. Se já existe assinatura no provedor: devolve a fatura em aberto (pendente ou vencida), sem
  *    criar duplicadas; se a assinatura ficou vazia (cobrança removida no painel do Asaas), descarta
@@ -25,6 +25,8 @@
  *
  * CHANGELOG:
  * - [28/11/2026] v1.0.0: Criação do checkout de assinatura via Asaas.
+ * - [28/11/2026] v2.0.0: Plano escolhido pelo usuário (`planCode`); troca de plano antes do pagamento recria a
+ *   assinatura; 1º vencimento em D+3.
  * - [28/11/2026] v1.1.0: Autorrecuperação: reaproveita fatura vencida, recria assinatura vazia e atualiza o acesso se
  *   já paga. `BillingError` movido para `errors.ts`.
  * =========================================================================================
@@ -35,7 +37,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { BillingError } from "@/lib/billing/errors";
 import type { ActiveOrgContext } from "@/lib/supabase/server";
 import { loadModuleAccess } from "@/lib/subscription-guard";
-import { resolvePlanForOrganization } from "@/lib/billing/plans";
+import { getPlanByCode } from "@/lib/billing/plans";
 import { AsaasError, ASAAS_PROVIDER, type AsaasCallContext } from "@/lib/billing/asaas/client";
 import {
   ensureAsaasCustomer,
@@ -48,6 +50,7 @@ import {
   type AsaasPayment,
 } from "@/lib/billing/asaas/subscriptions";
 import {
+  addDaysToDate,
   centsToReais,
   dateInSaoPaulo,
   reaisToCents,
@@ -72,12 +75,18 @@ export interface CheckoutResult {
 const PROFILE_COLUMNS =
   "id, name, cnpj, email_corporativo, admin_email, telefone_comercial, whatsapp, cep, logradouro, numero, complemento, bairro";
 
+/** Dias entre a criação da assinatura e o 1º vencimento (dá tempo de pagar boleto). */
+const FIRST_DUE_DAYS = 3;
+
 /**
- * Inicia ou retoma o checkout de assinatura do módulo.
+ * Inicia ou retoma o checkout de assinatura do módulo com o plano ESCOLHIDO pelo usuário.
+ *
+ * @param planCode Código do plano (o preço e o limite vêm sempre do banco, nunca do navegador)
  */
 export async function startCheckout(
   ctx: ActiveOrgContext,
-  moduleSlug: string
+  moduleSlug: string,
+  planCode: string
 ): Promise<CheckoutResult> {
   const admin = createAdminClient();
   const callCtx: AsaasCallContext = {
@@ -86,23 +95,16 @@ export async function startCheckout(
     requestedBy: ctx.user.id,
   };
 
-  // 1. Plano pela faixa de funcionários.
-  const resolution = await resolvePlanForOrganization(admin, ctx.organizationId, moduleSlug);
+  // 1. Plano escolhido (validado no servidor).
+  const plan = await getPlanByCode(admin, moduleSlug, planCode);
 
-  if (!resolution.plan) {
-    throw new BillingError(
-      resolution.reason === "no_range"
-        ? "Informe a faixa de funcionários da empresa no cadastro para definir o plano."
-        : "Não há plano disponível para a faixa de funcionários cadastrada. Fale com o suporte.",
-      422
-    );
+  if (!plan) {
+    throw new BillingError("O plano escolhido não está disponível.", 422);
   }
-
-  const plan = resolution.plan;
 
   if (!plan.checkoutEnabled) {
     throw new BillingError(
-      "O plano da sua faixa de funcionários é sob consulta. Entre em contato com o comercial.",
+      "Este plano é sob consulta. Entre em contato com o comercial para contratar.",
       422
     );
   }
@@ -115,7 +117,7 @@ export async function startCheckout(
 
   const { data: existingRows, error: readError } = await admin
     .from("module_subscriptions")
-    .select("id, module_slug, status, external_customer_id, external_subscription_id")
+    .select("id, module_slug, status, plan_id, external_customer_id, external_subscription_id")
     .eq("organization_id", ctx.organizationId);
 
   if (readError) throw readError;
@@ -129,7 +131,7 @@ export async function startCheckout(
     const { data: inserted, error: insertError } = await admin
       .from("module_subscriptions")
       .insert({ organization_id: ctx.organizationId, module_slug: moduleSlug })
-      .select("id, module_slug, status, external_customer_id, external_subscription_id")
+      .select("id, module_slug, status, plan_id, external_customer_id, external_subscription_id")
       .single();
 
     if (insertError) throw insertError;
@@ -144,20 +146,6 @@ export async function startCheckout(
     const listed = await listAsaasSubscriptionPayments(callCtx, providerSubscriptionId);
     const payments = listed.data.data ?? [];
 
-    const open = payments.find(
-      (payment) => payment.status === "PENDING" || payment.status === "OVERDUE"
-    );
-
-    if (open) {
-      return {
-        invoiceUrl: open.invoiceUrl ?? null,
-        dueDate: open.dueDate ?? null,
-        amountCents: open.value !== undefined ? reaisToCents(open.value) : plan.priceCents,
-        planName: plan.name,
-        reused: true,
-      };
-    }
-
     const alreadyPaid = payments.some(
       (payment) => chargeStatusFromAsaas(payment.status, payment.deleted) === "confirmed"
     );
@@ -170,9 +158,26 @@ export async function startCheckout(
       );
     }
 
+    // Mesma escolha de plano e fatura em aberto: reaproveita (sem criar duplicada).
+    const open = payments.find(
+      (payment) => payment.status === "PENDING" || payment.status === "OVERDUE"
+    );
+
+    if (open && subscription.plan_id === plan.id) {
+      return {
+        invoiceUrl: open.invoiceUrl ?? null,
+        dueDate: open.dueDate ?? null,
+        amountCents: open.value !== undefined ? reaisToCents(open.value) : plan.priceCents,
+        planName: plan.name,
+        reused: true,
+      };
+    }
+
+    // Plano diferente (trocou antes de pagar) ou assinatura vazia: descarta e recria.
     await discardEmptySubscription(admin, callCtx, subscription.id, providerSubscriptionId);
     subscription = { ...subscription, external_subscription_id: null, status: "inactive" };
   }
+
   // 4. Cliente (grupo GenteSync) e assinatura no Asaas.
   const { data: profile, error: profileError } = await admin
     .from("organizations")
@@ -191,7 +196,7 @@ export async function startCheckout(
   const created = await createAsaasSubscription(callCtx, {
     customerId,
     valueInReais: centsToReais(plan.priceCents),
-    nextDueDate: dateInSaoPaulo(new Date()),
+    nextDueDate: addDaysToDate(dateInSaoPaulo(new Date()), FIRST_DUE_DAYS),
     description: `GenteSync · ${plan.name}`,
     externalReference: subscriptionExternalReference(subscription.id),
   });

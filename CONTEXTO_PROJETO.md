@@ -310,17 +310,18 @@ Regras puras em `modules/billing/module-access.ts`; aplicação no servidor em `
 
 ## 10. Billing e Asaas
 
-### Plano e preço
-`organizations.faixa_funcionarios` (texto) → `employee_ranges.code` → `plans` ativo do módulo. Preços **fictícios**:
-R$ 99 (até 50), 199 (51–200), 399 (201–500), 799 (501–1.500); "acima de 1.500" é **sob consulta** (sem checkout).
-Empresa sem faixa ou com faixa desconhecida não consegue assinar (mensagem na tela). A faixa é autodeclarada.
-
+### Plano e preço (por vidas, escolhido pelo usuário)
+O usuário **escolhe** o plano em `/billing`. `organizations.faixa_funcionarios` é só **sugestão** (selo "Sugerido").
+Cada plano tem `plans.max_lives` (migration 005): R$ 99 (até 50 vidas), 199 (200), 399 (500), 799 (1.500); "acima de 1.500"
+é **sob consulta** (sem checkout). Preços **fictícios**. **Vida** = pessoa (titular ou dependente) com coparticipação nas faturas
+do ciclo de cobrança. Enforcement do limite no agente Unimed: **Fase 3 (pendente)**; carga grátis limitada a 50 vidas (pendente).
+O servidor valida o `planCode` e usa sempre o preço do banco.
 ### Checkout (`lib/billing/checkout.ts`)
-1. Resolve o plano; 2. garante a linha em `module_subscriptions`; 3. se já existe assinatura no provedor: **devolve a fatura em aberto (pendente ou vencida)** sem duplicar; se a assinatura ficou
+1. Valida o plano escolhido (`planCode`); 2. garante a linha em `module_subscriptions`; 3. se já existe assinatura no provedor: **devolve a fatura em aberto (pendente ou vencida)** se o plano for o mesmo (plano diferente: descarta e recria); se a assinatura ficou
 vazia (sem fatura e sem pagamento, ex.: cobrança apagada no painel do Asaas) **descarta no provedor e recria**; se já foi
 paga, apenas atualiza o acesso; 4. `ensureAsaasCustomer`: busca por `externalReference=gentesync:org:<id>` e só então cria
 (`groupName: "GenteSync"`, sem duplicar mesmo após timeout; envia telefones e endereço); 5. cria a assinatura
-(`billingType: UNDEFINED`, `cycle: MONTHLY`, vencimento = hoje em São Paulo, `externalReference: gentesync:sub:<id>`);
+(`billingType: UNDEFINED`, `cycle: MONTHLY`, vencimento = hoje + 3 dias (São Paulo), `externalReference: gentesync:sub:<id>`);
 6. persiste os ids **imediatamente**; 7. lista as cobranças, grava a primeira em `billing_expected_charges` com o valor
 **esperado do plano**. A assinatura fica `pending`: **só o pagamento confirmado a ativa**. Apenas `owner` pode assinar.
 

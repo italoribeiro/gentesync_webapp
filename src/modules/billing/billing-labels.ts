@@ -66,14 +66,21 @@ export const ACCESS_PRESENTATION: Record<ModuleAccessState, AccessPresentation> 
   },
 };
 
-export type PlanProblem = "no_range" | "unknown_range" | "no_plan";
+/**
+ * Texto do limite de vidas de um plano ("Até 50 vidas" ou "Sob consulta").
+ */
+export function livesLimitLabel(maxLives: number | null): string {
+  return maxLives === null ? "Acima do último limite" : `Até ${maxLives.toLocaleString("pt-BR")} vidas`;
+}
 
-/** Mensagem para cada motivo de plano indisponível. */
-export const PLAN_PROBLEM_TEXT: Record<PlanProblem, string> = {
-  no_range: "A faixa de funcionários da empresa não foi informada no cadastro.",
-  unknown_range: "A faixa de funcionários cadastrada não corresponde a nenhum plano.",
-  no_plan: "Ainda não há plano disponível para a faixa de funcionários da empresa.",
-};
+/** Explicação do que é uma "vida", exibida na seleção de planos. */
+export const LIVES_EXPLANATION =
+  "Vida é cada pessoa (titular ou dependente) que aparece com coparticipação nas faturas do ciclo de cobrança. " +
+  "O plano processa até o limite de vidas; as demais ficam como “Fora do plano” até a troca de plano ou o próximo ciclo.";
+
+/** Aviso sobre a forma de pagamento com cartão. */
+export const CARD_VIA_ASAAS_NOTICE =
+  "Pagamentos com cartão são feitos somente na página segura do Asaas, sem passar pelos nossos servidores.";
 
 export interface ChargePresentation {
   label: string;

@@ -5,12 +5,13 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    28/11/2026
- * VERSÃO:  1.0.0
+ * VERSÃO:  2.0.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
- * Alimenta a tela `/billing`: plano da empresa (pela faixa de funcionários), estado de acesso
- * ao módulo (carga grátis, assinatura, carência) e as cobranças esperadas. As cobranças só são
- * visíveis para `owner` e `admin` (RLS de `billing_expected_charges`).
+ * Alimenta a tela `/billing`: catálogo de planos do módulo (o usuário escolhe), plano atual da
+ * assinatura, plano sugerido pela faixa de funcionários declarada, estado de acesso ao módulo
+ * (carga grátis, assinatura, carência) e as cobranças esperadas. As cobranças só são visíveis para
+ * `owner` e `admin` (RLS de `billing_expected_charges`).
  *
  * CORRELAÇÕES ARQUITETURAIS:
  * - Depende de: `src/lib/billing/plans.ts`, `src/lib/subscription-guard.ts`
@@ -18,16 +19,17 @@
  *
  * CHANGELOG:
  * - [28/11/2026] v1.0.0: Criação do resumo de cobrança.
+ * - [28/11/2026] v2.0.0: Devolve o catálogo de planos (escolha do usuário), o plano atual e a
+ *   sugestão pela faixa declarada, no lugar do plano único.
  * =========================================================================================
  */
 
 import { NextResponse } from "next/server";
 import { getActiveOrgContext } from "@/lib/supabase/server";
-import { guardErrorResponse } from "@/lib/subscription-guard";
+import { guardErrorResponse, loadModuleAccess } from "@/lib/subscription-guard";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { hasPermission } from "@/lib/rbac";
-import { loadModuleAccess } from "@/lib/subscription-guard";
-import { resolvePlanForOrganization } from "@/lib/billing/plans";
+import { listPlanOptions, suggestPlanForOrganization } from "@/lib/billing/plans";
 import { MODULE_SLUGS } from "@/modules/billing/module-access";
 
 /**
@@ -39,12 +41,13 @@ export async function GET() {
     const admin = createAdminClient();
     const moduleSlug = MODULE_SLUGS.COPARTICIPACAO;
 
-    const [access, resolution, subscriptionResult, chargesResult] = await Promise.all([
+    const [access, plans, suggestion, subscriptionResult, chargesResult] = await Promise.all([
       loadModuleAccess(ctx.organizationId, moduleSlug),
-      resolvePlanForOrganization(admin, ctx.organizationId, moduleSlug),
+      listPlanOptions(admin, moduleSlug),
+      suggestPlanForOrganization(admin, ctx.organizationId, moduleSlug),
       admin
         .from("module_subscriptions")
-        .select("status, provider, current_period_end, external_subscription_id")
+        .select("status, provider, plan_id, current_period_end, external_subscription_id")
         .eq("organization_id", ctx.organizationId)
         .eq("module_slug", moduleSlug)
         .maybeSingle(),
@@ -59,26 +62,31 @@ export async function GET() {
 
     if (subscriptionResult.error) throw subscriptionResult.error;
 
+    const subscription = subscriptionResult.data;
+    const currentPlan = subscription?.plan_id
+      ? plans.find((plan) => plan.id === subscription.plan_id) ?? null
+      : null;
+
     return NextResponse.json({
       moduleSlug,
       access: { state: access.state, isLocked: access.isLocked },
       canManageBilling: hasPermission(ctx.role, "billing:manage"),
-      rangeLabel: resolution.rangeLabel,
-      planProblem: resolution.reason,
-      plan: resolution.plan
+      rangeLabel: suggestion.rangeLabel,
+      suggestedPlanCode: suggestion.suggestedCode,
+      currentPlanCode: currentPlan?.code ?? null,
+      plans: plans.map((plan) => ({
+        code: plan.code,
+        name: plan.name,
+        priceCents: plan.priceCents,
+        maxLives: plan.maxLives,
+        checkoutEnabled: plan.checkoutEnabled,
+      })),
+      subscription: subscription
         ? {
-            name: resolution.plan.name,
-            priceCents: resolution.plan.priceCents,
-            billingCycle: resolution.plan.billingCycle,
-            checkoutEnabled: resolution.plan.checkoutEnabled,
-          }
-        : null,
-      subscription: subscriptionResult.data
-        ? {
-            status: subscriptionResult.data.status,
-            provider: subscriptionResult.data.provider,
-            currentPeriodEnd: subscriptionResult.data.current_period_end,
-            hasProviderSubscription: Boolean(subscriptionResult.data.external_subscription_id),
+            status: subscription.status,
+            provider: subscription.provider,
+            currentPeriodEnd: subscription.current_period_end,
+            hasProviderSubscription: Boolean(subscription.external_subscription_id),
           }
         : null,
       charges: chargesResult.data ?? [],

@@ -1,55 +1,145 @@
 /**
  * =========================================================================================
  * ARQUIVO: src/lib/billing/plans.ts
- * CAMADA:  Core / Billing (Resolução do Plano da Organização)
+ * CAMADA:  Core / Billing (Catálogo de Planos)
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    28/11/2026
- * VERSÃO:  1.0.0
+ * VERSÃO:  2.0.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
- * O plano de um módulo é definido pela faixa de funcionários da empresa
- * (`organizations.faixa_funcionarios`): o texto da faixa é mapeado para um código estável em
- * `employee_ranges` e, com ele, para o plano ativo em `plans`. O usuário não escolhe o plano.
+ * O usuário ESCOLHE o plano na tela de cobrança entre os planos ativos do módulo. Cada plano tem um
+ * limite de vidas (`max_lives`): pessoas únicas, titular e dependentes, que aparecem com
+ * coparticipação nas faturas do ciclo; `null` significa sem limite numérico (ex.: "sob consulta").
+ * A faixa de funcionários declarada no cadastro da empresa é apenas uma SUGESTÃO de plano.
  *
  * CORRELAÇÕES ARQUITETURAIS:
- * - Tabelas: `organizations`, `employee_ranges`, `plans` (migration 004)
+ * - Tabelas: `plans`, `employee_ranges`, `organizations` (migrations 004 e 005)
  * - Consumido por: `src/lib/billing/checkout.ts` e `src/app/api/billing/summary/route.ts`
  *
  * CHANGELOG:
  * - [28/11/2026] v1.0.0: Criação da resolução de plano por faixa de funcionários.
+ * - [28/11/2026] v2.0.0: Catálogo para escolha do usuário (por código), limite de vidas e sugestão
+ *   pela faixa declarada. Remove a resolução única por faixa.
  * =========================================================================================
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-export interface ResolvedPlan {
+export interface PlanOption {
   id: string;
   code: string;
   name: string;
   priceCents: number;
   currency: string;
   billingCycle: string;
+  /** false = plano "sob consulta" (sem checkout). */
   checkoutEnabled: boolean;
-  employeeRangeCode: string;
+  /** Limite de vidas do ciclo; `null` = sem limite numérico. */
+  maxLives: number | null;
+  sortOrder: number;
 }
 
-export interface PlanResolution {
-  /** Texto da faixa cadastrada na empresa (ou null se não informada). */
-  rangeLabel: string | null;
-  plan: ResolvedPlan | null;
-  /** Motivo quando `plan` é nulo. */
-  reason: "no_range" | "unknown_range" | "no_plan" | null;
+const PLAN_COLUMNS =
+  "id, code, name, price_cents, currency, billing_cycle, checkout_enabled, max_lives, sort_order";
+
+interface PlanRow {
+  id: string;
+  code: string;
+  name: string;
+  price_cents: number;
+  currency: string;
+  billing_cycle: string;
+  checkout_enabled: boolean;
+  max_lives: number | null;
+  sort_order: number;
+}
+
+function toPlanOption(row: PlanRow): PlanOption {
+  return {
+    id: row.id,
+    code: row.code,
+    name: row.name,
+    priceCents: row.price_cents,
+    currency: row.currency,
+    billingCycle: row.billing_cycle,
+    checkoutEnabled: row.checkout_enabled,
+    maxLives: row.max_lives,
+    sortOrder: row.sort_order,
+  };
 }
 
 /**
- * Resolve o plano ativo do módulo para a organização.
+ * Lista os planos ativos do módulo, na ordem de exibição.
  */
-export async function resolvePlanForOrganization(
+export async function listPlanOptions(
+  admin: SupabaseClient,
+  moduleSlug: string
+): Promise<PlanOption[]> {
+  const { data, error } = await admin
+    .from("plans")
+    .select(PLAN_COLUMNS)
+    .eq("module_slug", moduleSlug)
+    .eq("is_active", true)
+    .order("sort_order", { ascending: true });
+
+  if (error) throw error;
+  return ((data ?? []) as PlanRow[]).map(toPlanOption);
+}
+
+/**
+ * Busca um plano ativo do módulo pelo código (nunca confie no preço vindo do navegador).
+ */
+export async function getPlanByCode(
+  admin: SupabaseClient,
+  moduleSlug: string,
+  code: string
+): Promise<PlanOption | null> {
+  const { data, error } = await admin
+    .from("plans")
+    .select(PLAN_COLUMNS)
+    .eq("module_slug", moduleSlug)
+    .eq("code", code)
+    .eq("is_active", true)
+    .maybeSingle();
+
+  if (error) throw error;
+  return data ? toPlanOption(data as PlanRow) : null;
+}
+
+/**
+ * Busca um plano pelo id (inclusive inativo), por exemplo o plano atual da assinatura.
+ */
+export async function getPlanById(
+  admin: SupabaseClient,
+  planId: string
+): Promise<PlanOption | null> {
+  const { data, error } = await admin
+    .from("plans")
+    .select(PLAN_COLUMNS)
+    .eq("id", planId)
+    .maybeSingle();
+
+  if (error) throw error;
+  return data ? toPlanOption(data as PlanRow) : null;
+}
+
+export interface PlanSuggestion {
+  /** Texto da faixa cadastrada na empresa (ou null se não informada). */
+  rangeLabel: string | null;
+  /** Código do plano sugerido pela faixa declarada (ou null). */
+  suggestedCode: string | null;
+}
+
+/**
+ * Sugere um plano a partir da faixa de funcionários declarada no cadastro. É só uma sugestão: o
+ * usuário escolhe livremente.
+ */
+export async function suggestPlanForOrganization(
   admin: SupabaseClient,
   organizationId: string,
   moduleSlug: string
-): Promise<PlanResolution> {
+): Promise<PlanSuggestion> {
   const { data: org, error: orgError } = await admin
     .from("organizations")
     .select("faixa_funcionarios")
@@ -59,9 +149,7 @@ export async function resolvePlanForOrganization(
   if (orgError) throw orgError;
 
   const rangeLabel = (org?.faixa_funcionarios as string | null)?.trim() || null;
-  if (!rangeLabel) {
-    return { rangeLabel: null, plan: null, reason: "no_range" };
-  }
+  if (!rangeLabel) return { rangeLabel: null, suggestedCode: null };
 
   const { data: range, error: rangeError } = await admin
     .from("employee_ranges")
@@ -70,37 +158,16 @@ export async function resolvePlanForOrganization(
     .maybeSingle();
 
   if (rangeError) throw rangeError;
-  if (!range) {
-    return { rangeLabel, plan: null, reason: "unknown_range" };
-  }
+  if (!range) return { rangeLabel, suggestedCode: null };
 
   const { data: plan, error: planError } = await admin
     .from("plans")
-    .select(
-      "id, code, name, price_cents, currency, billing_cycle, checkout_enabled, employee_range_code"
-    )
+    .select("code")
     .eq("module_slug", moduleSlug)
     .eq("employee_range_code", range.code)
     .eq("is_active", true)
     .maybeSingle();
 
   if (planError) throw planError;
-  if (!plan) {
-    return { rangeLabel, plan: null, reason: "no_plan" };
-  }
-
-  return {
-    rangeLabel,
-    reason: null,
-    plan: {
-      id: plan.id,
-      code: plan.code,
-      name: plan.name,
-      priceCents: plan.price_cents,
-      currency: plan.currency,
-      billingCycle: plan.billing_cycle,
-      checkoutEnabled: plan.checkout_enabled,
-      employeeRangeCode: plan.employee_range_code,
-    },
-  };
+  return { rangeLabel, suggestedCode: plan?.code ?? null };
 }

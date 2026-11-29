@@ -5,7 +5,7 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    28/11/2026
- * VERSÃO:  1.0.0
+ * VERSÃO:  2.0.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Cliente HTTP tipado da tela `/billing`: resumo de cobrança, checkout e verificação de pagamento.
@@ -17,6 +17,7 @@
  * CHANGELOG:
  * - [28/11/2026] v1.0.0: Criação do serviço de cobrança.
  * - [28/11/2026] v1.0.1: Adicionada a verificação de pagamento (sincronização manual).
+ * - [28/11/2026] v2.0.0: Catálogo de planos por vidas; `requestCheckout(planCode)`.
  * =========================================================================================
  */
 
@@ -37,18 +38,25 @@ export interface BillingCharge {
   received_amount_cents: number | null;
 }
 
+export interface BillingPlanOption {
+  code: string;
+  name: string;
+  priceCents: number;
+  /** Limite de vidas por ciclo; nulo = sob consulta. */
+  maxLives: number | null;
+  checkoutEnabled: boolean;
+}
+
 export interface BillingSummary {
   moduleSlug: string;
   access: { state: BillingAccessState; isLocked: boolean };
   canManageBilling: boolean;
   rangeLabel: string | null;
-  planProblem: "no_range" | "unknown_range" | "no_plan" | null;
-  plan: {
-    name: string;
-    priceCents: number;
-    billingCycle: string;
-    checkoutEnabled: boolean;
-  } | null;
+  /** Plano sugerido pela faixa de funcionários declarada (apenas sugestão). */
+  suggestedPlanCode: string | null;
+  /** Plano da assinatura atual (nulo quando ainda não há assinatura). */
+  currentPlanCode: string | null;
+  plans: BillingPlanOption[];
   subscription: {
     status: string;
     provider: string | null;
@@ -81,10 +89,14 @@ export async function fetchBillingSummary(): Promise<BillingSummary> {
 }
 
 /**
- * Inicia (ou retoma) o checkout e devolve o link da fatura.
+ * Inicia (ou retoma) o checkout do plano escolhido e devolve o link da fatura.
  */
-export async function requestCheckout(): Promise<CheckoutResponse> {
-  const response = await fetch("/api/billing/checkout", { method: "POST" });
+export async function requestCheckout(planCode: string): Promise<CheckoutResponse> {
+  const response = await fetch("/api/billing/checkout", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ planCode }),
+  });
   const payload = await response.json();
 
   if (!response.ok) {

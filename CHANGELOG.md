@@ -18,6 +18,7 @@ versionamento semântico: cada entrada é identificada por data e commit.
 ## [Não publicado]
 
 ### Adicionado
+- Planos por vidas escolhidos pelo usuário em /billing (PlanSelector, PlanOptionCard); checkout recebe planCode; 1º vencimento D+3; migration 005 (plans.max_lives, sort_order); scripts/apply-migration.mjs (ensaio por padrão).
 - `scripts/register-asaas-webhook.mjs`: cadastro idempotente do webhook na conta Asaas (modo ensaio por padrão,
   `--apply` para criar). Audita a chamada em `billing_provider_requests`.
 - `CONTEXTO_PROJETO.md`: documento fonte da verdade para humanos e para outras IAs continuarem o trabalho.
@@ -51,6 +52,7 @@ versionamento semântico: cada entrada é identificada por data e commit.
 ## 2026-11-28 — `7948160` — Webhook do Asaas e reconciliação automática
 
 ### Adicionado
+- Planos por vidas escolhidos pelo usuário em /billing (PlanSelector, PlanOptionCard); checkout recebe planCode; 1º vencimento D+3; migration 005 (plans.max_lives, sort_order); scripts/apply-migration.mjs (ensaio por padrão).
 - **Webhook** `POST /api/webhooks/billing`: autenticação pelo header `asaas-access-token` (tempo constante),
   idempotência pelo id do evento em `billing_events`, eventos de assinaturas de terceiros ignorados sem gravar
   (a conta Asaas é compartilhada com outro produto) e resposta 200 mesmo se o processamento falhar, para não
@@ -83,6 +85,7 @@ versionamento semântico: cada entrada é identificada por data e commit.
   acesso ao módulo (HTTP 402). Antes, um `viewer` conseguia chamar a API diretamente.
 
 ### Adicionado
+- Planos por vidas escolhidos pelo usuário em /billing (PlanSelector, PlanOptionCard); checkout recebe planCode; 1º vencimento D+3; migration 005 (plans.max_lives, sort_order); scripts/apply-migration.mjs (ensaio por padrão).
 - **Menu agrupado por módulo** (`modules/navigation/module-registry.ts`); grupo recolhível "Coparticipação".
 - **Acesso por módulo** (`modules/billing/module-access.ts`, `lib/subscription-guard.ts`): estados
   `free_available`, `free_in_progress`, `free_consumed`, `subscribed`, `past_due_grace`, `blocked`.

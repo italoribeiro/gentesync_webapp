@@ -2,7 +2,7 @@
 
 /**
  * =========================================================================================
- * ARQUIVO: src/app/(dashboard)/billing/components/PlanCard.tsx
+ * ARQUIVO: src/app/(dashboard)/billing/components/PlanSelector.tsx
  * CAMADA:  Presentation / UI Component
  * PRODUTO: GenteSync Enterprise SaaS - Billing
  * AUTOR:   GenteSync Engineering
@@ -10,68 +10,75 @@
  * VERSÃO:  1.0.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
- * Cartão do plano do módulo: nome, faixa de funcionários, preço mensal (ou "sob consulta"),
- * benefícios e o botão de pagamento. Somente apresentação: o plano, o preço e se o usuário pode
- * pagar são decididos por quem usa o componente; o clique é devolvido por `onCheckout`.
- * - Mostra "Assinar e pagar" ou, havendo fatura em aberto, "Abrir fatura em aberto".
- * - Quem não é o proprietário vê um aviso no lugar do botão.
+ * Escolha do plano por vidas e botão de pagamento. O usuário escolhe livremente; a faixa de
+ * funcionários declarada apenas marca um plano como "Sugerido". Havendo fatura em aberto do
+ * plano escolhido, o botão reabre a fatura. Quem não é proprietário vê um aviso no lugar do
+ * botão. O cartão é pago somente na página segura do Asaas, e a tela informa isso.
  *
  * CORRELAÇÕES ARQUITETURAIS:
- * - Depende de: `src/components/view-card.tsx`, `status-pill.tsx`
+ * - Depende de: `view-card.tsx`, `status-pill.tsx`, `PlanOptionCard.tsx`
  * - Consumido por: `billing/page.tsx`
  *
  * CHANGELOG:
- * - [28/11/2026] v1.0.0: Extraído de `billing/page.tsx`.
+ * - [28/11/2026] v1.0.0: Substitui o cartão de plano único (`PlanCard`).
  * =========================================================================================
  */
 
 import { CheckCircle2, CreditCard, ExternalLink, ShieldCheck, Sparkles } from "lucide-react";
 import { ViewCard } from "@/components/view-card";
 import { StatusPill } from "@/components/status-pill";
-import { formatCurrencyFromCents } from "@/services/dashboard.service";
+import { PlanOptionCard } from "./PlanOptionCard";
+import {
+  CARD_VIA_ASAAS_NOTICE,
+  LIVES_EXPLANATION,
+  livesLimitLabel,
+} from "@/modules/billing/billing-labels";
+import type { BillingPlanOption } from "@/services/billing.service";
 
-interface PlanCardProps {
-  /** Nome do plano (nulo quando a empresa não tem plano definido). */
-  planName: string | null;
+interface PlanSelectorProps {
+  plans: BillingPlanOption[];
+  selectedCode: string | null;
+  suggestedCode: string | null;
+  currentCode: string | null;
   rangeLabel: string | null;
-  priceCents: number | null;
-  /** false = plano "sob consulta" (sem checkout). */
-  checkoutEnabled: boolean;
-  /** Motivo de o plano estar indisponível, já em texto. */
-  problemText: string | null;
   features: readonly string[];
   /** Texto de apoio ao lado do botão. */
   hint: string;
-  /** Mostra o botão de pagamento (módulo ainda sem assinatura em vigor e plano com checkout). */
+  /** Mostra o botão de pagamento (módulo ainda sem assinatura em vigor). */
   showPayButton: boolean;
   canManageBilling: boolean;
-  /** Há uma assinatura criada aguardando o pagamento. */
+  /** Há uma assinatura criada, aguardando o pagamento, do plano escolhido. */
   awaitingPayment: boolean;
   paying: boolean;
+  onSelect: (code: string) => void;
   onCheckout: () => void;
 }
 
-export function PlanCard({
-  planName,
+export function PlanSelector({
+  plans,
+  selectedCode,
+  suggestedCode,
+  currentCode,
   rangeLabel,
-  priceCents,
-  checkoutEnabled,
-  problemText,
   features,
   hint,
   showPayButton,
   canManageBilling,
   awaitingPayment,
   paying,
+  onSelect,
   onCheckout,
-}: PlanCardProps) {
+}: PlanSelectorProps) {
+  const selected = plans.find((plan) => plan.code === selectedCode) ?? null;
+  const hasConsultPlan = plans.some((plan) => !plan.checkoutEnabled);
+
   return (
     <ViewCard
       padding="lg"
-      title={planName ?? "GenteSync · Módulo Coparticipação"}
+      title="Escolha o plano do módulo Coparticipação"
       description={
         rangeLabel
-          ? `Plano definido pela faixa: ${rangeLabel}`
+          ? `Sua empresa declarou a faixa ${rangeLabel}. Você pode escolher qualquer plano.`
           : "Integração nativa TOTVS RM, auditoria automática e gestão de usuários."
       }
       icon={
@@ -86,23 +93,33 @@ export function PlanCard({
       }
     >
       <div className="space-y-6">
-        {checkoutEnabled && priceCents !== null && (
-          <div className="flex items-baseline gap-2">
-            <span className="text-3xl font-bold text-slate-900">
-              {formatCurrencyFromCents(priceCents)}
-            </span>
-            <span className="text-sm text-slate-500">/ mês</span>
-          </div>
-        )}
+        <p className="text-xs text-slate-500">{LIVES_EXPLANATION}</p>
 
-        {planName && !checkoutEnabled && (
-          <p className="text-sm text-slate-700">
-            O plano da sua faixa de funcionários é <strong>sob consulta</strong>. Entre em contato com o
-            comercial para contratar.
+        <div
+          role="radiogroup"
+          aria-label="Planos por vidas"
+          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3"
+        >
+          {plans.map((plan) => (
+            <PlanOptionCard
+              key={plan.code}
+              name={plan.name}
+              maxLives={plan.maxLives}
+              priceCents={plan.priceCents}
+              checkoutEnabled={plan.checkoutEnabled}
+              selected={plan.code === selectedCode}
+              suggested={plan.code === suggestedCode}
+              current={plan.code === currentCode}
+              onSelect={() => onSelect(plan.code)}
+            />
+          ))}
+        </div>
+
+        {hasConsultPlan && (
+          <p className="text-xs text-slate-500">
+            Precisa de mais vidas? Fale com o comercial para um plano sob medida.
           </p>
         )}
-
-        {problemText && <p className="text-sm text-amber-800">{problemText}</p>}
 
         <ul className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm text-slate-700">
           {features.map((item) => (
@@ -114,14 +131,17 @@ export function PlanCard({
         </ul>
 
         <div className="pt-2 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-          <p className="text-xs text-slate-500">{hint}</p>
+          <div className="space-y-1">
+            <p className="text-xs text-slate-500">{hint}</p>
+            <p className="text-xs text-slate-500">{CARD_VIA_ASAAS_NOTICE}</p>
+          </div>
 
           {showPayButton &&
             (canManageBilling ? (
               <button
                 type="button"
                 onClick={onCheckout}
-                disabled={paying}
+                disabled={paying || !selected}
                 className="shrink-0 inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-semibold transition"
               >
                 {awaitingPayment ? (
@@ -133,7 +153,9 @@ export function PlanCard({
                   ? "Aguarde..."
                   : awaitingPayment
                     ? "Abrir fatura em aberto"
-                    : "Assinar e pagar"}
+                    : selected
+                      ? `Assinar ${livesLimitLabel(selected.maxLives).toLowerCase()}`
+                      : "Escolha um plano"}
               </button>
             ) : (
               <span className="text-xs text-slate-500">

@@ -5,10 +5,10 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    28/11/2026
- * VERSÃO:  1.0.0
+ * VERSÃO:  1.1.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
- * Inicia (ou retoma) a assinatura do módulo Coparticipação para a organização do usuário e
+ * Inicia (ou retoma) a assinatura do módulo Coparticipação, com o plano ESCOLHIDO pelo usuário, e
  * devolve o link da fatura hospedada no Asaas. Exige a permissão `billing:manage` (somente o
  * `owner`). A ativação do módulo depende da confirmação de pagamento (webhook), não desta rota.
  *
@@ -18,10 +18,12 @@
  *
  * CHANGELOG:
  * - [28/11/2026] v1.0.0: Criação do endpoint de checkout.
+ * - [28/11/2026] v1.1.0: Recebe `planCode` (plano escolhido na tela).
  * =========================================================================================
  */
 
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { getActiveOrgContext } from "@/lib/supabase/server";
 import { guardErrorResponse } from "@/lib/subscription-guard";
 import { assertPermission } from "@/lib/rbac";
@@ -30,15 +32,19 @@ import { BillingError } from "@/lib/billing/errors";
 import { AsaasError } from "@/lib/billing/asaas/client";
 import { MODULE_SLUGS } from "@/modules/billing/module-access";
 
+const checkoutSchema = z.object({ planCode: z.string().min(1) });
+
 /**
  * POST /api/billing/checkout
+ * Corpo: { planCode } (código do plano escolhido na tela de cobrança).
  */
-export async function POST() {
+export async function POST(request: Request) {
   try {
     const ctx = await getActiveOrgContext();
     assertPermission(ctx.role, "billing:manage");
 
-    const result = await startCheckout(ctx, MODULE_SLUGS.COPARTICIPACAO);
+    const { planCode } = checkoutSchema.parse(await request.json());
+    const result = await startCheckout(ctx, MODULE_SLUGS.COPARTICIPACAO, planCode);
     return NextResponse.json({ status: "SUCESSO", ...result });
   } catch (error) {
     const guarded = guardErrorResponse(error);
