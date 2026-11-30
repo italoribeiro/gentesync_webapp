@@ -14,9 +14,9 @@
 > como público: nunca escreva
 > pessoais ou dados reais de clientes.
 
-**Última atualização do contexto:** 29/11/2026. Fases 1, 2 e 3 concluídas (planos por vidas, pagamento Pix/boleto no
-site, limite de vidas no agente). Pagamento ponta a ponta validado no sandbox. **Próximo trabalho: Painel de administração
-da plataforma** (seção 10, "Fase 5"), depois a Fase 4. Veja "Onde o trabalho parou" (seção 2).
+**Última atualização do contexto:** 30/11/2026. Fases 1, 2 e 3 concluídas; **painel de administração (Fase 5) com as
+subfases A, B e C prontas** (base com MFA, parâmetros, planos e preços, clientes, controle do Asaas). **Próximo trabalho:
+subfase D (entrar no sistema do cliente) e E (descontos e cortesia)**, depois a Fase 4. Veja "Onde o trabalho parou" (seção 2).
 
 ---
 
@@ -94,18 +94,20 @@ TypeScript (seção 18).
 | **Fase 1** — planos por vidas escolhidos pelo usuário (migration 005, `PlanSelector`, checkout com `planCode`, vencimento D+3) | ✅ Pronto (`1f87372`), testado no sandbox |
 | **Fase 2** — pagamento no site: Pix e boleto (`PaymentPanel`, `/api/billing/payment`); cartão só na fatura do Asaas | ✅ Pronto (`5ea9550`). Pix testado pelo usuário em 29/11/2026 (depois de cadastrar um dispositivo no painel do Asaas); no sandbox, o QR Code é pago pelo próprio painel do Asaas |
 | **Fase 3** — limite de vidas no agente Unimed (migration 006, status 9 "Fora do plano", aviso no upload, readmissão automática, carga grátis com `free_load_max_lives`) | ✅ Pronto, testado com sessão real (upload acima do limite, vida repetida, estorno e readmissão) |
-| **Fase 5** — painel de administração da plataforma (`/admin`) | ❌ **Próximo trabalho** (decisões do usuário na seção 10) |
+| **Fase 5 A–C** — painel `/admin`: administradores com MFA, parâmetros, planos e preços (propagação ao próximo ciclo), clientes, controle do Asaas, auditoria imutável | ✅ Pronto, testado com MFA real (TOTP calculado no teste) e sessão real |
+| **Fase 5 D–E** — entrar no sistema do cliente (acesso de suporte temporário); descontos e cortesia | ❌ **Próximo trabalho** |
 | **Fase 4** — upgrade imediato com diferença proporcional, downgrade no próximo ciclo | ❌ Depois da Fase 5 |
 | Teste de pagamento ponta a ponta | ✅ 29/11/2026: Pix pago no painel do sandbox; webhook `PAYMENT_RECEIVED` processado, cobrança `confirmed`, assinatura `active` e módulo liberado sozinho |
 | Preços reais, tela de administrador de billing, estorno/chargeback, Asaas produção, NFS-e, Pix Automático | ❌ Backlog |
 
 ### Onde o trabalho parou
-Em 29/11/2026 as Fases 1, 2 e 3 da iniciativa "planos por vidas + pagamento no site" foram concluídas e validadas (`tsc`,
-`eslint`, `next build`, testes de renderização e chamadas reais com a sessão da empresa de teste). O pagamento ponta a ponta
-(Pix pago no painel do sandbox) liberou o módulo sozinho. **Próximo passo: Fase 5, painel de administração da plataforma**
-(seção 10): o usuário já respondeu às perguntas de desenho; começar pela base (tabela de administradores, guarda com MFA,
-layout `/admin`, auditoria) e pelos parâmetros/planos. Depois: Fase 4 (upgrade/downgrade), que o painel também usará.
-Pendências paralelas: webhook duplicado do Italo; preços reais.
+Em 30/11/2026 ficaram prontas as subfases A, B e C do painel de administração (seção 10, "Painel de administração"):
+migration 007, guarda com MFA, telas `/admin` (visão geral, clientes e ficha, planos e preços, parâmetros, controle do Asaas,
+autenticadores), auditoria imutável e o valor contratado por assinatura. Validado com `tsc`, `eslint`, `next build` e um teste
+ponta a ponta com MFA real. Foi criado o usuário administrador compartilhado `levisys.sistema+admin@gmail.com` (senha com o
+usuário; o primeiro app autenticador é cadastrado no primeiro acesso a `/admin`). **Próximo passo:** subfase D (entrar no
+sistema do cliente) e E (descontos e cortesia); depois a Fase 4 (upgrade/downgrade). Pendências paralelas: webhook duplicado
+do Italo; preços reais; testar carga grátis com limite.
 ---
 
 ## 3. Ambientes e acessos (sem segredos)
@@ -175,7 +177,11 @@ src/
 │   └── page.tsx robots.ts sitemap.ts manifest.ts layout.tsx   # Landing + SEO
 ├── components/                       # Widgets compartilhados (kebab-case): view-card, alert-banner, status-pill, page-header,
 │                                     #   empty-state, sidebar-nav-link, sidebar-module-group, dashboard-sidebar,
-│                                     #   copy-field, segmented-control
+│                                     #   copy-field, segmented-control, data-table, kpi-card
+├── app/admin/                        # Painel da plataforma: mfa/ (2ª etapa) e (painel)/ (layout com guarda + telas)
+├── app/api/admin/                    # APIs do painel (overview, settings, plans, clients, clients/[id], sync, monitor, security-log)
+├── lib/admin/                        # guard, route, audit, settings, plans, clients, monitor, overview
+├── modules/admin/                    # settings-registry, price-change, overview, admin-labels (puros)
 ├── lib/
 │   ├── supabase/{client,server,admin}.ts   # server.ts: createClient (com io()) e getActiveOrgContext
 │   ├── rbac.ts rbac-guard.ts               # Papéis e permissões
@@ -194,8 +200,9 @@ src/
 │   ├── dashboard/summary.service.ts  onboarding/{validators,lookup.service}.ts  team/  auth/
 └── services/                         # Clientes HTTP tipados consumidos pela UI
 scripts/register-asaas-webhook.mjs    # Provisionamento do webhook (idempotente; --apply)
+scripts/grant-platform-admin.mjs      # Concede/retira acesso ao /admin (ensaio por padrão; --create, --revoke, --apply)
 scripts/apply-migration.mjs           # Aplica migration pela Management API: ensaio por padrão, --apply para gravar
-supabase/migrations/001..005_*.sql    # Ver seção 6
+supabase/migrations/001..007_*.sql    # Ver seção 6
 vercel.json                           # Cron diário
 ```
 
@@ -210,6 +217,9 @@ vercel.json                           # Cron diário
   `trial_ends_at`, `create_tenant_for_user`) está dentro da 001.
 - `003_security_hardening.sql`: remove `authenticated_insert_organizations` e `authenticated_insert_own_membership`.
 - `004_billing_foundation.sql`: tabelas de billing, triggers de imutabilidade, RLS e `claim_free_load`.
+- `007_platform_admin.sql` (**aplicada em 29/11/2026**): `platform_admins`, `platform_audit_logs` (imutável por trigger),
+  `module_subscriptions.contracted_price_cents` (preenchida com o preço do plano nas assinaturas existentes) e
+  `billing_settings.first_due_days = 3`.
 - `006_plan_usage_lives.sql` (**aplicada em 29/11/2026**): tabela `plan_usage_lives` (vidas admitidas por ciclo e fatura;
   só `service_role`) e `billing_settings.free_load_max_lives = 50`.
 - `005_plans_by_lives.sql` (**aplicada em 28/11/2026**): `plans.max_lives` (limite de vidas; `null` = sem limite numérico) e
@@ -232,7 +242,9 @@ vercel.json                           # Cron diário
 | `employee_ranges` | `code` (`ate_50`, `51_200`, `201_500`, `501_1500`, `acima_1500`) ↔ `label` (texto exato do onboarding) |
 | `plans` | Por módulo: `code`, `name`, `price_cents`, `billing_cycle`, `checkout_enabled` (false = "sob consulta"), `max_lives`, `sort_order`, `employee_range_code` (faixa que o plano **sugere**). Planos: `copart_ate_50` (50 vidas, R$ 99), `copart_51_200` (200, R$ 199), `copart_201_500` (500, R$ 399), `copart_501_1500` (1.500, R$ 799), `copart_acima_1500` (sob consulta). **Preços fictícios** |
 | `module_subscriptions` | Uma por `(organization_id, module_slug)`: `status` (`inactive`, `pending`, `active`, `past_due`, `canceled`), `provider`, `external_customer_id`, `external_subscription_id`, `current_period_end`, `past_due_since`, `canceled_at`, **`free_run_id`/`free_load_claimed_at`/`free_load_completed_at`** (sem FK, de propósito: estornar a execução não devolve a carga grátis) |
-| `billing_settings` | Chave/valor editável: `grace_days_past_due = 5` (provisório) e `free_load_max_lives = 50` |
+| `billing_settings` | Chave/valor editável pelo painel (catálogo `modules/admin/settings-registry.ts`): `grace_days_past_due = 5`, `free_load_max_lives = 50`, `first_due_days = 3` |
+| `platform_admins` | Administradores do painel `/admin` (`user_id`, `label`). Só `service_role`. Gerenciar com `scripts/grant-platform-admin.mjs` |
+| `platform_audit_logs` | Toda alteração feita pelo painel: `admin_user_id`, `action`, `target_type/id`, `organization_id`, `before_data`, `after_data`, `reason`. **UPDATE/DELETE bloqueados por trigger.** Contém linhas dos testes automáticos de 30/11/2026 (`setting.update` first_due_days 4↔3, `plan.update` copart_51_200 199↔209, `client.sync`, `mfa.*`) |
 | `plan_usage_lives` | Vidas admitidas no plano: `(organization_id, module_slug, cycle_key, life_key, reference_key)` único. Vidas usadas no ciclo = `count(distinct life_key)`. Só `service_role` |
 | `billing_events` | Webhooks recebidos; único `(provider, external_event_id)` (idempotência); `processed_at`, `processing_error` |
 | `billing_provider_requests` | **Auditoria imutável** de tudo que enviamos ao provedor (request antes do envio; resposta preenchida uma única vez; DELETE bloqueado por trigger) |
@@ -386,7 +398,39 @@ simultâneos da mesma empresa podem passar do limite em poucas vidas (sem trava)
 6. Incluir o 9 em `STAGING_STATUSES`, `modules/unimed/run-status.ts` e no resumo do Dashboard/Histórico (conta como
    "fora do plano", não como pendente).
 
-**Fase 5 ❌ (próxima) — painel de administração da plataforma (`/admin`).** Decisões do usuário (29/11/2026):
+**Fase 5 — painel de administração da plataforma (`/admin`).** Subfases A, B e C ✅ (30/11/2026); D e E ❌.
+
+*Como funciona (A–C):*
+- **Acesso:** `lib/admin/guard.ts`. `evaluateAdminGate` usa `supabase.auth.getClaims()` (valida o JWT) → `platform_admins` →
+  exige `aal === "aal2"`. Páginas: `requirePlatformAdminPage` (sem sessão → `/login`; não admin → 404; sem MFA →
+  `/admin/mfa`). APIs: `withPlatformAdmin` (`lib/admin/route.ts`) → 401/404/403, zod 400, `BillingError`, Asaas 502,
+  `unstable_rethrow`. Tudo do painel lê com a `service_role`, por isso a guarda é obrigatória em toda página e rota.
+- **MFA (TOTP do Supabase, até 10 por usuário, já habilitado no projeto):** `/admin/mfa` (`MfaGate`) pede o código ou, se
+  não houver nenhum, cadastra o primeiro (`TotpEnrollment`). `/admin/security` lista, adiciona (cada pessoa cadastra o
+  próprio app no usuário compartilhado: "Euder", "Italo") e remove (não deixa remover o último). Cadastro e remoção vão para a
+  auditoria (`/api/admin/security-log`). **Bootstrap:** enquanto o usuário não tem autenticador, quem tiver a senha cadastra o
+  primeiro; fazer o primeiro acesso logo.
+- **Usuário administrador:** um único, compartilhado (decisão do usuário; auditoria registra "admin fez X"):
+  `levisys.sistema+admin@gmail.com`, label "Equipe GenteSync". Gerenciar: `node scripts/grant-platform-admin.mjs --email
+  <e-mail> --label "<nome>" [--create] [--revoke] [--apply]` (ensaio por padrão; `--create` cria o usuário com senha
+  aleatória exibida uma vez). Sem empresa vinculada: o layout do sistema dos clientes manda o administrador para `/admin`.
+- **Telas** (`src/app/admin/(painel)/*`, moldura `AdminShell`, hook `use-admin-data.ts`, textos `modules/admin/admin-labels.ts`):
+  visão geral (`modules/admin/overview.ts`: MRR = valor contratado das assinaturas Asaas `active`/`past_due`; manuais à parte;
+  recebido no mês; atrasos; divergências; webhooks com falha), clientes (busca por nome/CNPJ; ficha com cadastro, usuários,
+  assinatura, vidas do ciclo, cobranças, cargas, webhooks, chamadas ao Asaas, ações do painel; botão "Conferir com o Asaas"),
+  planos e preços (`PlanEditor`), parâmetros (`SettingRow`), controle do Asaas (cobranças vencidas/divergentes, webhooks e
+  chamadas, filtro "só falhas"), autenticadores. Widgets novos compartilhados: `data-table`, `kpi-card`.
+- **Valor contratado:** `module_subscriptions.contracted_price_cents` é o valor esperado de cobrança nova no razão
+  (`charges.ts`); o checkout grava o preço do plano. Base para descontos (subfase E).
+- **Mudança de preço** (`lib/admin/plans.ts` + `modules/admin/price-change.ts`): só assinaturas que seguem o preço de tabela
+  (contratado = preço antigo ou nulo); no Asaas, `PUT /subscriptions/{id}` com `updatePendingPayments: false` e, para cada
+  cobrança PENDING com vencimento depois do último pagamento confirmado (próximo ciclo), `PUT /payments/{id}` + razão
+  (`expected_amount_cents`, nota `PRECO_ALTERADO`); grava o novo valor contratado. Primeira fatura ainda não paga e cobranças
+  vencidas mantêm o valor. Manuais não mudam. Relatório (alteradas, negociadas mantidas, falhas) na tela e na auditoria.
+  **Testado no sandbox** (199 → 209 → 199: assinatura, cobrança de janeiro e razão acompanharam; dezembro paga intacta).
+- **Limite de vidas maior** num plano readmite as linhas "Fora do plano" das empresas do plano.
+
+*Decisões do usuário (29/11/2026):*
 - Administradores: **o usuário (Euder) e o Italo**; aceitam um **único usuário compartilhado** (a IA recomendou dois usuários,
   um para cada, para a auditoria saber quem fez o quê; decisão final com eles). **MFA por app autenticador obrigatório**
   (Supabase Auth TOTP, nível `aal2`) para entrar no `/admin`.
@@ -613,6 +657,9 @@ caracteres sem espaços e sem sequências simples.
     entre seed e código (`IR_ASU_002/003`, `IR_SAU_3`); ODataParser frágil (não aplicável ao SaaS).
 12. **PDF do boleto no sandbox** (`/b/pdf/...`) não respondeu em 29/11/2026 (o Pix voltou a funcionar depois que o usuário
     cadastrou um dispositivo no painel do Asaas). Opção não decidida: conferir o PDF com tempo limite antes de exibir o link.
+15. Painel: o usuário administrador compartilhado não diferencia Euder e Italo na auditoria (aceito pelo usuário).
+16. `next dev` às vezes mantém um módulo antigo depois de criar uma função exportada nova (erro "is not a function"): reinicie
+    o servidor antes de diagnosticar.
 14. Dois uploads simultâneos da mesma empresa podem ultrapassar o limite de vidas em poucas vidas (sem trava entre eles).
 13. A faixa de funcionários (`organizations.faixa_funcionarios`) agora só sugere o plano; nada mais depende dela para cobrar.
 
@@ -630,10 +677,13 @@ caracteres sem espaços e sem sequências simples.
 
 ## 16. Próximos passos (em ordem)
 
-1. **Fase 5 — painel de administração** (seção 10): subfase A = tabela `platform_admins` + guarda com MFA (`aal2`) + layout
-   `/admin` + auditoria; B = parâmetros e planos/preços (com propagação do preço às assinaturas no próximo ciclo); C = clientes
-   e controle do Asaas; D = entrar no cliente (acesso de suporte temporário); E = descontos e cortesia. Migration nova em
-   ensaio antes; Build Gate; commit por subfase; perguntar antes do push.
+1. **Fase 5 D — entrar no sistema do cliente:** acesso de suporte temporário (membro provisório com papel e prazo, faixa
+   "modo suporte", escondido da Equipe, auditado). Exige organização ativa escolhida (cookie) no lugar do `limit(1)` em
+   `getActiveOrgContext`/`requireModuleAccess`/layout. **E — descontos e cortesia:** desconto por cliente (% ou R$, N ciclos ou
+   sem prazo) aplicado em `contracted_price_cents` + valor da assinatura no Asaas; cortesia = ativação manual sem cobrança.
+   Também: trocar o plano de um cliente (reaproveitar a Fase 4) e carga grátis extra. Migration em ensaio antes; Build Gate.
+2. **Primeiro acesso ao painel** pelo usuário: entrar com `levisys.sistema+admin@gmail.com`, cadastrar o app autenticador; o
+   Italo cadastra o dele em "Autenticadores".
 2. **Testar a carga grátis com limite** (empresa nova ou reset da empresa de teste): planilha com mais de 50 vidas.
 3. **Fase 4** (upgrade proporcional/downgrade no próximo ciclo; seção 10).
 4. Testar a readmissão "Fora do plano" disparada por pagamento real (webhook), não só por estorno.5. **Webhook duplicado do Italo** (`/api/webhook/payments/asaas`, 404): remover ou criar a rota.
@@ -676,6 +726,9 @@ Documentação do legado: `C:\git_gentesync\gentesync\CONTEXTO_PROJETO.md` (WAR 
 ---
 
 ## 19. Changelog do contexto
+
+- **2026-11-30 (painel A–C)** — Painel de administração: migration 007, guarda com MFA, telas, auditoria imutável, valor
+  contratado, mudança de preço ao próximo ciclo, usuário administrador compartilhado criado. Seção 10 detalha.
 
 - **2026-11-29 (Fase 3 e painel)** — Limite de vidas no agente (migration 006, status 9, aviso, readmissão automática);
   pagamento ponta a ponta validado; decisões do painel de administração (Fase 5) registradas na seção 10.

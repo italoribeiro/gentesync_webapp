@@ -15,6 +15,7 @@
  * - `planUploadAllocation` + `recordAdmittedLives`: no upload, decide quais linhas entram (ordem da
  *   planilha) e grava as vidas admitidas em `plan_usage_lives`.
  * - `releaseLivesOfReference`: no estorno de uma fatura, libera as vidas dela.
+ * - `countLivesInCycle`: limite e vidas usadas no ciclo (painel de administração).
  * - `releaseOutOfPlanRows`: readmite linhas "Fora do plano" (9 → 1) quando o limite permite (após
  *   pagamento, troca de plano ou novo ciclo). Chamada no upload e quando a assinatura muda.
  * Acesso somente pela `service_role`, sempre filtrando pela organização informada.
@@ -37,6 +38,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { loadModuleAccess } from "@/lib/subscription-guard";
 import { refreshAgentRunStatusAsSystem } from "@/lib/agent-runs";
+import { readPlatformSetting } from "@/lib/billing/settings";
 import { UNIMED_AGENT_SLUG } from "@/modules/billing/module-access";
 import {
   allocateLives,
@@ -47,8 +49,6 @@ import {
   type LifeSource,
 } from "@/modules/unimed/plan-limit";
 
-/** Limite padrão da carga grátis quando o parâmetro não estiver disponível. */
-const DEFAULT_FREE_LOAD_MAX_LIVES = 50;
 const PAGE_SIZE = 1000;
 const WRITE_BATCH = 500;
 
@@ -72,13 +72,7 @@ export async function resolveLivesPolicy(
   const now = new Date();
 
   if (access.state === "free_available" || access.state === "free_in_progress") {
-    const { data } = await admin
-      .from("billing_settings")
-      .select("value")
-      .eq("key", "free_load_max_lives")
-      .maybeSingle();
-    const parsed = Number(data?.value);
-    const limit = Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_FREE_LOAD_MAX_LIVES;
+    const limit = await readPlatformSetting("free_load_max_lives");
     return { limit, cycleKey: cycleKeyFor(true, null, now), source: "free" };
   }
 
@@ -135,6 +129,19 @@ async function loadCountedLives(
   }
 
   return lives;
+}
+
+/**
+ * Limite vigente e vidas já usadas no ciclo (para telas de acompanhamento).
+ */
+export async function countLivesInCycle(
+  organizationId: string,
+  moduleSlug: string
+): Promise<{ policy: LivesPolicy | null; used: number }> {
+  const policy = await resolveLivesPolicy(organizationId, moduleSlug);
+  if (!policy) return { policy: null, used: 0 };
+  const counted = await loadCountedLives(createAdminClient(), organizationId, moduleSlug, policy.cycleKey);
+  return { policy, used: counted.size };
 }
 
 export interface UploadAllocation {

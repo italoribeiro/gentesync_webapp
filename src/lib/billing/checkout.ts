@@ -5,7 +5,7 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    28/11/2026
- * VERSÃO:  2.0.0
+ * VERSÃO:  2.1.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Inicia (ou retoma) a assinatura de um módulo para a organização:
@@ -29,6 +29,8 @@
  *   assinatura; 1º vencimento em D+3.
  * - [28/11/2026] v1.1.0: Autorrecuperação: reaproveita fatura vencida, recria assinatura vazia e atualiza o acesso se
  *   já paga. `BillingError` movido para `errors.ts`.
+ * - [29/11/2026] v2.1.0: Prazo do 1º vencimento vem de `billing_settings.first_due_days`; grava o
+ *   valor contratado (`contracted_price_cents`).
  * =========================================================================================
  */
 
@@ -59,6 +61,7 @@ import {
 } from "@/modules/billing/asaas-mapping";
 import { chargeStatusFromAsaas } from "@/modules/billing/billing-state";
 import { syncModuleSubscription } from "@/lib/billing/sync";
+import { readPlatformSetting } from "@/lib/billing/settings";
 
 export { BillingError };
 
@@ -75,8 +78,6 @@ export interface CheckoutResult {
 const PROFILE_COLUMNS =
   "id, name, cnpj, email_corporativo, admin_email, telefone_comercial, whatsapp, cep, logradouro, numero, complemento, bairro";
 
-/** Dias entre a criação da assinatura e o 1º vencimento (dá tempo de pagar boleto). */
-const FIRST_DUE_DAYS = 3;
 
 /**
  * Inicia ou retoma o checkout de assinatura do módulo com o plano ESCOLHIDO pelo usuário.
@@ -196,7 +197,8 @@ export async function startCheckout(
   const created = await createAsaasSubscription(callCtx, {
     customerId,
     valueInReais: centsToReais(plan.priceCents),
-    nextDueDate: addDaysToDate(dateInSaoPaulo(new Date()), FIRST_DUE_DAYS),
+    // Dias até o 1º vencimento: parâmetro do painel de administração (padrão 3).
+    nextDueDate: addDaysToDate(dateInSaoPaulo(new Date()), await readPlatformSetting("first_due_days")),
     description: `GenteSync · ${plan.name}`,
     externalReference: subscriptionExternalReference(subscription.id),
   });
@@ -206,6 +208,7 @@ export async function startCheckout(
     .from("module_subscriptions")
     .update({
       plan_id: plan.id,
+      contracted_price_cents: plan.priceCents,
       status: "pending",
       provider: ASAAS_PROVIDER,
       external_customer_id: customerId,

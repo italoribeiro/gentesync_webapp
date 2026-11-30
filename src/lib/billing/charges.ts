@@ -23,7 +23,8 @@
  *
  * CHANGELOG:
  * - [28/11/2026] v1.0.0: Criação da gravação de cobranças no razão e do estado da assinatura.
- * - [29/11/2026] v1.1.0: Mudança de assinatura readmite linhas "Fora do plano" (`releaseOutOfPlanRowsSafely`).
+ * - [29/11/2026] v1.1.0: Mudança de assinatura readmite linhas "Fora do plano" (`releaseOutOfPlanRowsSafely`);
+ *   valor esperado de cobrança nova = `contracted_price_cents` da assinatura (migration 007).
  * =========================================================================================
  */
 
@@ -51,10 +52,12 @@ export interface SubscriptionRow {
   current_period_end: string | null;
   canceled_at: string | null;
   external_subscription_id: string | null;
+  /** Valor contratado (centavos). Nulo em assinaturas antigas: vale o preço do plano. */
+  contracted_price_cents: number | null;
 }
 
 export const SUBSCRIPTION_COLUMNS =
-  "id, organization_id, module_slug, plan_id, status, past_due_since, current_period_end, canceled_at, external_subscription_id";
+  "id, organization_id, module_slug, plan_id, status, past_due_since, current_period_end, canceled_at, external_subscription_id, contracted_price_cents";
 
 /** Campos da cobrança do Asaas usados no razão. */
 export interface PaymentLike {
@@ -129,9 +132,11 @@ export async function applyPaymentToLedger(
     return { status: merged, changed: merged !== existing.status, dueDate };
   }
 
-  // Cobrança nova: o valor esperado vem do plano.
+  // Cobrança nova: o valor esperado é o contratado na assinatura (ou, se ausente, o preço do plano).
   let expectedCents = providerValueCents ?? 0;
-  if (sub.plan_id) {
+  if (sub.contracted_price_cents !== null && sub.contracted_price_cents !== undefined) {
+    expectedCents = sub.contracted_price_cents;
+  } else if (sub.plan_id) {
     const { data: plan, error: planError } = await admin
       .from("plans")
       .select("price_cents")

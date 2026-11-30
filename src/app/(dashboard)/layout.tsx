@@ -5,7 +5,7 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    26/11/2026
- * VERSÃO:  1.5.0
+ * VERSÃO:  1.6.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Protege todas as rotas internas do Dashboard no servidor:
@@ -25,6 +25,7 @@
  *   `/onboarding` quando o usuário autenticado ainda não possui organização vinculada.
  * - [28/11/2026] v1.5.0: Cadeado por módulo (`loadModuleAccess`) no lugar do status global
  *   de assinatura da organização.
+ * - [29/11/2026] v1.6.0: Administrador da plataforma sem empresa é levado ao `/admin`.
  * =========================================================================================
  */
 
@@ -34,6 +35,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getRoleMetadata, hasPermission } from "@/lib/rbac";
 import { DashboardSidebar } from "@/components/dashboard-sidebar";
 import { loadModuleAccess } from "@/lib/subscription-guard";
+import { isPlatformAdmin } from "@/lib/admin/guard";
 import { PRODUCT_MODULES } from "@/modules/navigation/module-registry";
 
 async function AuthenticatedDashboardShell({
@@ -57,9 +59,10 @@ async function AuthenticatedDashboardShell({
     .limit(1)
     .maybeSingle();
 
-  // Garante que qualquer conta nova sem empresa cadastrada conclua o onboarding empresarial
+  // Administrador da plataforma (sem empresa) vai para o painel de administração; qualquer outra
+  // conta nova sem empresa cadastrada conclui o onboarding empresarial.
   if (!membership) {
-    redirect("/onboarding");
+    redirect((await isPlatformAdmin(user.id)) ? "/admin" : "/onboarding");
   }
 
   const orgData = Array.isArray(membership.organizations)

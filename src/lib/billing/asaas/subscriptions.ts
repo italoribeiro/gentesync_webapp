@@ -5,7 +5,7 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    28/11/2026
- * VERSÃO:  1.0.0
+ * VERSÃO:  1.1.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Cria a assinatura mensal do módulo e consulta as cobranças geradas por ela.
@@ -21,6 +21,7 @@
  * - [28/11/2026] v1.0.0: Criação (assinatura mensal e listagem de cobranças).
  * - [28/11/2026] v1.0.2: Remoção de assinatura e paginação (`hasMore`) na listagem de cobranças.
  * - [28/11/2026] v1.0.1: Consulta de assinatura e campos extras de cobrança (para webhook e sincronização).
+ * - [29/11/2026] v1.1.0: Alteração do valor da assinatura e de uma cobrança (mudança de preço pelo painel).
  * =========================================================================================
  */
 
@@ -98,6 +99,39 @@ export async function getAsaasSubscription(ctx: AsaasCallContext, subscriptionId
     operation: "subscription.get",
     method: "GET",
     path: `/subscriptions/${encodeURIComponent(subscriptionId)}`,
+  });
+}
+
+/**
+ * Altera o valor da assinatura. `updatePendingPayments: false` mantém as cobranças já geradas
+ * (elas são tratadas uma a uma por quem chama); as próximas saem com o novo valor.
+ */
+export async function updateAsaasSubscriptionValue(
+  ctx: AsaasCallContext,
+  subscriptionId: string,
+  valueInReais: number
+) {
+  return asaasRequest<AsaasSubscription>(ctx, {
+    operation: "subscription.updateValue",
+    method: "PUT",
+    path: `/subscriptions/${encodeURIComponent(subscriptionId)}`,
+    body: { value: valueInReais, updatePendingPayments: false },
+  });
+}
+
+/**
+ * Altera o valor de uma cobrança ainda não paga.
+ */
+export async function updateAsaasPaymentValue(
+  ctx: AsaasCallContext,
+  paymentId: string,
+  valueInReais: number
+) {
+  return asaasRequest<AsaasPayment>(ctx, {
+    operation: "payment.updateValue",
+    method: "PUT",
+    path: `/payments/${encodeURIComponent(paymentId)}`,
+    body: { value: valueInReais },
   });
 }
 

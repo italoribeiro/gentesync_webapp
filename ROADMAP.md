@@ -51,7 +51,9 @@
 - [x] **Fase 1 — planos por vidas** (migration 005, escolha em `/billing`, checkout com `planCode`, vencimento D+3)
 - [x] **Fase 2 — pagamento no site** (Pix QR Code/copia e cola, boleto linha digitável/PDF, cartão via Asaas). Pix testado no sandbox
 - [x] **Fase 3 — limite de vidas no agente Unimed** (migration 006 `plan_usage_lives`, status 9 "Fora do plano", aviso no upload, readmissão automática, carga grátis com `free_load_max_lives`)
-- [ ] **Fase 5 — painel de administração da plataforma (`/admin`)**: administradores com MFA, parâmetros, planos e preços (valem para as assinaturas atuais no próximo ciclo), clientes, controle do Asaas, entrar no cliente (acesso de suporte temporário, com registro), descontos por cliente e cortesia
+- [x] **Fase 5 A–C — painel `/admin`**: base com MFA, parâmetros, planos e preços, clientes, controle do Asaas, auditoria
+- [ ] **Fase 5 D–E**: entrar no cliente (acesso de suporte temporário), descontos por cliente, cortesia, troca de plano pelo admin
+- [ ] ~~Fase 5 (escopo original)~~: administradores com MFA, parâmetros, planos e preços (valem para as assinaturas atuais no próximo ciclo), clientes, controle do Asaas, entrar no cliente (acesso de suporte temporário, com registro), descontos por cliente e cortesia
 - [ ] **Fase 4 — upgrade (diferença proporcional) e downgrade (próximo ciclo)**
 - [ ] **Pix Automático** (estudo)
 - [x] **Teste de pagamento ponta a ponta no sandbox** (Pix pago; webhook ativou a assinatura e liberou o módulo sozinho)
