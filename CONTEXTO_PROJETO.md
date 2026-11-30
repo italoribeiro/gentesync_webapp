@@ -14,9 +14,9 @@
 > como público: nunca escreva
 > pessoais ou dados reais de clientes.
 
-**Última atualização do contexto:** 29/11/2026. Fases 1 (planos por vidas) e 2 (pagamento Pix/boleto no site) concluídas
-e enviadas à `main`; **próximo trabalho: Fase 3** (limite de vidas no agente Unimed). Veja "Onde o trabalho parou" (seção 2)
-e o plano completo das fases na seção 10.
+**Última atualização do contexto:** 29/11/2026. Fases 1, 2 e 3 concluídas (planos por vidas, pagamento Pix/boleto no
+site, limite de vidas no agente). Pagamento ponta a ponta validado no sandbox. **Próximo trabalho: Painel de administração
+da plataforma** (seção 10, "Fase 5"), depois a Fase 4. Veja "Onde o trabalho parou" (seção 2).
 
 ---
 
@@ -68,8 +68,8 @@ TypeScript (seção 18).
 - Cobrança por **assinatura mensal por módulo**. O **usuário escolhe o plano** em `/billing`; cada plano tem um
   **limite de vidas por ciclo de cobrança** (decisão de 28/11/2026 com o Italo). A faixa de funcionários declarada no
   cadastro é só uma **sugestão** de plano. Vidas acima do limite ficam **sem processamento** ("Fora do plano").
-- **Uma carga gratuita** por módulo (uma fatura processada até o envio ao RM), limitada ao menor plano (50 vidas, a
-  implementar na Fase 3); depois exige plano.
+- **Uma carga gratuita** por módulo (uma fatura processada até o envio ao RM), limitada a `free_load_max_lives` vidas (50,
+  o menor plano; parâmetro em `billing_settings`); depois exige plano.
 - Provedor de pagamento: **Asaas** (sandbox hoje), isolado para permitir troca.
 - Cada **empresa (CNPJ)** é um cliente no Asaas, agrupado em **"GenteSync"**.
 
@@ -92,20 +92,20 @@ TypeScript (seção 18).
 | Webhook cadastrado no Asaas | ✅ Cadastrado em 28/11/2026 (`GenteSync`, 11 eventos, envio sequencial); já recebeu `PAYMENT_CREATED` real. Existe outro webhook, criado pelo Italo, para `/api/webhook/payments/asaas` (rota inexistente, 404): remover ou corrigir |
 | Interface em widgets reutilizáveis (padrão do Italo) | ✅ Pronto (`fd8832f`) |
 | **Fase 1** — planos por vidas escolhidos pelo usuário (migration 005, `PlanSelector`, checkout com `planCode`, vencimento D+3) | ✅ Pronto (`1f87372`), testado no sandbox |
-| **Fase 2** — pagamento no site: Pix e boleto (`PaymentPanel`, `/api/billing/payment`); cartão só na fatura do Asaas | ✅ Pronto (`5ea9550`). Boleto (linha digitável) testado com dados reais; **Pix e PDF do boleto não testados de ponta a ponta** porque o sandbox não responde (seção 15) |
-| **Fase 3** — limite de vidas no agente Unimed (status 9 "Fora do plano", carga grátis com 50 vidas) | ❌ Próximo trabalho (plano detalhado na seção 10) |
-| **Fase 4** — upgrade imediato com diferença proporcional, downgrade no próximo ciclo | ❌ Depois da Fase 3 |
-| Teste de pagamento ponta a ponta (fatura de teste aberta) | ❌ Pendente |
+| **Fase 2** — pagamento no site: Pix e boleto (`PaymentPanel`, `/api/billing/payment`); cartão só na fatura do Asaas | ✅ Pronto (`5ea9550`). Pix testado pelo usuário em 29/11/2026 (depois de cadastrar um dispositivo no painel do Asaas); no sandbox, o QR Code é pago pelo próprio painel do Asaas |
+| **Fase 3** — limite de vidas no agente Unimed (migration 006, status 9 "Fora do plano", aviso no upload, readmissão automática, carga grátis com `free_load_max_lives`) | ✅ Pronto, testado com sessão real (upload acima do limite, vida repetida, estorno e readmissão) |
+| **Fase 5** — painel de administração da plataforma (`/admin`) | ❌ **Próximo trabalho** (decisões do usuário na seção 10) |
+| **Fase 4** — upgrade imediato com diferença proporcional, downgrade no próximo ciclo | ❌ Depois da Fase 5 |
+| Teste de pagamento ponta a ponta | ✅ 29/11/2026: Pix pago no painel do sandbox; webhook `PAYMENT_RECEIVED` processado, cobrança `confirmed`, assinatura `active` e módulo liberado sozinho |
 | Preços reais, tela de administrador de billing, estorno/chargeback, Asaas produção, NFS-e, Pix Automático | ❌ Backlog |
 
 ### Onde o trabalho parou
-Em 29/11/2026 as Fases 1 e 2 da iniciativa "planos por vidas + pagamento no site" foram concluídas, validadas (`tsc`, `eslint`,
-`next build`, testes de renderização e chamadas reais ao sandbox com a sessão da empresa de teste) e enviadas à `main`.
-**Próximo passo: Fase 3** (seção 10, "Plano das fases"), começando pela migration 006 (`plan_usage_lives`) em modo ensaio.
-Pendências paralelas: (a) o sandbox do Asaas não gera QR Code Pix (`pixQrCode` devolve "erro desconhecido" após ~30 s) nem o
-PDF do boleto (`/b/pdf/...` não responde) para esta conta; o usuário cadastrou um dispositivo no painel em 29/11 mas não
-houve novo teste. Revalidar e, se persistir, o Italo abre chamado no Asaas; (b) teste de pagamento ponta a ponta;
-(c) webhook duplicado do Italo.
+Em 29/11/2026 as Fases 1, 2 e 3 da iniciativa "planos por vidas + pagamento no site" foram concluídas e validadas (`tsc`,
+`eslint`, `next build`, testes de renderização e chamadas reais com a sessão da empresa de teste). O pagamento ponta a ponta
+(Pix pago no painel do sandbox) liberou o módulo sozinho. **Próximo passo: Fase 5, painel de administração da plataforma**
+(seção 10): o usuário já respondeu às perguntas de desenho; começar pela base (tabela de administradores, guarda com MFA,
+layout `/admin`, auditoria) e pelos parâmetros/planos. Depois: Fase 4 (upgrade/downgrade), que o painel também usará.
+Pendências paralelas: webhook duplicado do Italo; preços reais.
 ---
 
 ## 3. Ambientes e acessos (sem segredos)
@@ -210,6 +210,8 @@ vercel.json                           # Cron diário
   `trial_ends_at`, `create_tenant_for_user`) está dentro da 001.
 - `003_security_hardening.sql`: remove `authenticated_insert_organizations` e `authenticated_insert_own_membership`.
 - `004_billing_foundation.sql`: tabelas de billing, triggers de imutabilidade, RLS e `claim_free_load`.
+- `006_plan_usage_lives.sql` (**aplicada em 29/11/2026**): tabela `plan_usage_lives` (vidas admitidas por ciclo e fatura;
+  só `service_role`) e `billing_settings.free_load_max_lives = 50`.
 - `005_plans_by_lives.sql` (**aplicada em 28/11/2026**): `plans.max_lives` (limite de vidas; `null` = sem limite numérico) e
   `plans.sort_order`; renomeia os planos para "Coparticipação · até N vidas". Aplicar migrations com
   `node scripts/apply-migration.mjs --file supabase/migrations/NNN_x.sql [--verify "<sql>"]` (ensaio: roda e desfaz) e,
@@ -230,7 +232,8 @@ vercel.json                           # Cron diário
 | `employee_ranges` | `code` (`ate_50`, `51_200`, `201_500`, `501_1500`, `acima_1500`) ↔ `label` (texto exato do onboarding) |
 | `plans` | Por módulo: `code`, `name`, `price_cents`, `billing_cycle`, `checkout_enabled` (false = "sob consulta"), `max_lives`, `sort_order`, `employee_range_code` (faixa que o plano **sugere**). Planos: `copart_ate_50` (50 vidas, R$ 99), `copart_51_200` (200, R$ 199), `copart_201_500` (500, R$ 399), `copart_501_1500` (1.500, R$ 799), `copart_acima_1500` (sob consulta). **Preços fictícios** |
 | `module_subscriptions` | Uma por `(organization_id, module_slug)`: `status` (`inactive`, `pending`, `active`, `past_due`, `canceled`), `provider`, `external_customer_id`, `external_subscription_id`, `current_period_end`, `past_due_since`, `canceled_at`, **`free_run_id`/`free_load_claimed_at`/`free_load_completed_at`** (sem FK, de propósito: estornar a execução não devolve a carga grátis) |
-| `billing_settings` | Chave/valor editável (hoje `grace_days_past_due = 5`, provisório) |
+| `billing_settings` | Chave/valor editável: `grace_days_past_due = 5` (provisório) e `free_load_max_lives = 50` |
+| `plan_usage_lives` | Vidas admitidas no plano: `(organization_id, module_slug, cycle_key, life_key, reference_key)` único. Vidas usadas no ciclo = `count(distinct life_key)`. Só `service_role` |
 | `billing_events` | Webhooks recebidos; único `(provider, external_event_id)` (idempotência); `processed_at`, `processing_error` |
 | `billing_provider_requests` | **Auditoria imutável** de tudo que enviamos ao provedor (request antes do envio; resposta preenchida uma única vez; DELETE bloqueado por trigger) |
 | `billing_expected_charges` | **Razão do que esperamos receber** (batimento de contas): `expected_amount_cents`, `received_amount_cents`, `status` (`expected`, `confirmed`, `overdue`, `divergent`, `canceled`, `refunded`), `notes`. DELETE bloqueado por trigger |
@@ -288,7 +291,7 @@ vercel.json                           # Cron diário
 | 6 | Erro histórico | RM recusou (disjuntor se período/folha fechada) |
 | 7 | Envelope OK | Lançado em `FopLancExternoData` (`PFMOVTEMP`); `recibo_rm` guarda a chave para reversão |
 | 8 | Erro envelope | RM recusou |
-| 9 | **Fora do plano** (a implementar na Fase 3) | Upload: a vida passou do limite do plano no ciclo. Não é processada; volta a 1 após upgrade/pagamento/novo ciclo. Não precisa de DDL (a coluna é numérica) |
+| 9 | **Fora do plano** | Upload: a vida passou do limite do plano no ciclo (`motivo_erro` explica). Não é processada (as rotas só leem 1/2/5/6/8); volta a 1 sozinha quando há espaço (pagamento, renovação, troca de plano, estorno de outra fatura). Não impede a conclusão da execução nem da carga grátis. Sem DDL |
 Reversão ("botão de pânico"): DELETE no RM, 7 volta para 5.
 
 ### Rotas (todas por lotes/chunks, por limite de tempo serverless)
@@ -360,7 +363,14 @@ fatura só se `subscription.plan_id === plan.id`; plano diferente antes de pagar
 
 **Fase 2 ✅ (`5ea9550`)** — ver "Pagamento no site" abaixo.
 
-**Fase 3 ❌ (próxima) — limite de vidas no agente Unimed.** Desenho aprovado:
+**Fase 3 ✅ — limite de vidas no agente Unimed.** Implementado conforme o desenho abaixo: regra pura
+`modules/unimed/plan-limit.ts` (`lifeKey`, `allocateLives`, `cycleKeyFor`, `summarizeOutOfPlan`, `outOfPlanMessage`), servidor
+`lib/plan-usage.ts` (`resolveLivesPolicy`, `planUploadAllocation`, `recordAdmittedLives`, `releaseLivesOfReference`,
+`releaseOutOfPlanRows[Safely]`). Ganchos: upload (readmite antigas, aloca, insere 1/9, grava vidas, desfaz tudo se falhar,
+devolve `plano`), estorno (`DELETE staging` libera as vidas e readmite), `saveSubscriptionState` (toda mudança de assinatura
+readmite; nunca derruba o webhook). UI: `agents/unimed-copart/components/PlanLimitNotice.tsx` (aviso com link para `/billing`),
+rótulo "9. Fora do Plano", selo "N fora do plano" no Histórico, `outOfPlanCount` no resumo. Limitação: dois uploads
+simultâneos da mesma empresa podem passar do limite em poucas vidas (sem trava). Desenho original:
 1. Migration **006** (aditiva, ensaio antes): tabela `plan_usage_lives(organization_id, module_slug, cycle_key, life_key,
    reference_key /* num_contrato */, created_at)`, único em `(organization_id, module_slug, cycle_key, life_key, reference_key)`,
    RLS ligada e acesso só pela `service_role`. Vidas usadas no ciclo = `count(distinct life_key)`.
@@ -375,6 +385,27 @@ fatura só se `subscription.plan_id === plan.id`; plano diferente antes de pagar
    novo limite.
 6. Incluir o 9 em `STAGING_STATUSES`, `modules/unimed/run-status.ts` e no resumo do Dashboard/Histórico (conta como
    "fora do plano", não como pendente).
+
+**Fase 5 ❌ (próxima) — painel de administração da plataforma (`/admin`).** Decisões do usuário (29/11/2026):
+- Administradores: **o usuário (Euder) e o Italo**; aceitam um **único usuário compartilhado** (a IA recomendou dois usuários,
+  um para cada, para a auditoria saber quem fez o quê; decisão final com eles). **MFA por app autenticador obrigatório**
+  (Supabase Auth TOTP, nível `aal2`) para entrar no `/admin`.
+- **Entrar no sistema do cliente: livre, com registro** (opção "a"; sem aviso ao cliente por enquanto), para ajuda remota e
+  configuração. Desenho recomendado: **acesso de suporte temporário** (membro provisório da organização, com papel e prazo,
+  que expira sozinho; faixa "modo suporte" no topo), aproveitando o RLS existente. Exige trocar a resolução da organização
+  ativa (`getActiveOrgContext`/`requireModuleAccess` hoje pegam a primeira membership com `limit(1)`) por uma organização
+  ativa escolhida (cookie), e esconder o membro de suporte da tela de Equipe. LGPD: as planilhas têm CPF e dados de saúde;
+  todo acesso vai para `audit_logs`.
+- **Mudança de preço de plano vale para as assinaturas atuais a partir do próximo ciclo** (atualizar o valor da assinatura
+  no Asaas sem alterar cobranças já emitidas) e para as novas.
+- **Descontos: por cliente, definidos pelo admin** (% ou R$, por N ciclos ou sem prazo, com motivo). Sem cupom por enquanto.
+- **Cortesia: ter a opção** de ativar cliente sem cobrança (hoje existe `provider = 'manual'`, sem tela).
+- **Ordem: Fase 3 → painel (Fase 5) → Fase 4.** A troca de plano feita pelo admin reaproveita a lógica da Fase 4.
+- Telas propostas: visão geral (receita, assinaturas por situação, inadimplência, webhooks com falha); clientes (ficha,
+  membros, plano, cobranças, vidas do ciclo, execuções; ações: trocar plano, desconto, cortesia, carga grátis extra, cancelar,
+  forçar sincronização, entrar no cliente); planos e preços; descontos; parâmetros (`billing_settings`); controle do Asaas
+  (`billing_events` com reprocessamento, `billing_provider_requests`, cobranças divergentes). Toda ação registrada (quem,
+  o quê, cliente, antes/depois). Fazer em subfases com commit por subfase.
 
 **Fase 4 ❌ — upgrade/downgrade.** Migration 007 (ou junto da 006): `module_subscriptions.pending_plan_id`,
 `pending_plan_effective_at`; `billing_expected_charges.charge_kind` (ex.: `subscription`, `proration`) e ajustar o índice único
@@ -453,14 +484,16 @@ caracteres sem espaços e sem sequências simples.
 - **Empresa de teste:** `EMPRESA TESTE CARGA GRATIS`, CNPJ fictício `11.222.333/0001-81` (válido pelo módulo 11), faixa
   "51 a 200 funcionários" (plano sugerido: até 200 vidas). Estado em 29/11/2026: fatura fictícia `TESTE-0001` (12 linhas: 10 no
   envelope, 1 demitido, 1 não localizado) já processada, ou seja, **carga gratuita consumida** (`free_consumed`); assinatura
-  Asaas **pendente** do plano **até 200 vidas** (`sub_anb9eopsnxfv5k98`) com a fatura `pay_0_9ffm7ibvoojbxz` (R$ 199, vence
-  01/12/2026, `https://sandbox.asaas.com/i/0_9ffm7ibvoojbxz`). As faturas anteriores foram canceladas pelos testes de troca de
-  plano (comportamento esperado). **O login e a senha estão com o usuário** (não os registre aqui). Telefones de teste seguem o
+  Asaas **ativa** do plano **até 200 vidas** (`sub_anb9eopsnxfv5k98`): a fatura `pay_0_9ffm7ibvoojbxz` (R$ 199) foi **paga por
+  Pix** no sandbox em 29/11/2026; período até 01/01/2027; próxima cobrança `pay_0_oq0090ew3oxx1j` (vence 01/01/2027). Ciclo de
+  vidas atual: `P:2027-01-02` (limpo: os testes da Fase 3 usaram contratos `TESTE-LIM-*`, já estornados). Para testar a carga
+  grátis, use uma empresa nova ou o reset (`gs_seed_test_org.js reset`). **O login e a senha estão com o usuário** (não os registre aqui). Telefones de teste seguem o
   padrão brasileiro `8599` + 7 dígitos.
 - **Organizações já existentes** (dados de teste do usuário): ativadas manualmente (`module_subscriptions` com
   `provider = 'manual'`); só uma tem `rm_connections` (RM em nuvem TOTVS).
 - **Scripts auxiliares** usados na sessão ficaram em `%TEMP%` (fora do git, podem ter sido apagados): seed/reset da empresa
-  de teste (`gs_seed_test_org.js seed|reset`), e2e com sessão real (`gs_e2e_plans.js`: monta o cookie da Supabase e chama
+  de teste (`gs_seed_test_org.js seed|reset`), teste do limite de vidas (`gs_make_lim.js` gera planilhas fictícias com CPFs válidos; `gs_e2e_lim.js up1|up2|del1|del2|state`),
+  e2e com sessão real (`gs_e2e_plans.js`: monta o cookie da Supabase e chama
   `/api/billing/summary`, `checkout` com `planCode` e `payment?method=`), renderização de componentes no servidor
   (`gs_render_check.cjs`, `gs_render_plans.cjs`, `gs_render_payment.cjs`: transpila `.tsx` com `typescript`, renderiza com
   `react-dom/server` e confere o HTML com `node:assert`). Rodar com `NODE_PATH=<projeto>\node_modules`. Podem ser recriados;
@@ -578,9 +611,9 @@ caracteres sem espaços e sem sequências simples.
 10. Telefone inválido no cadastro faz o Asaas recusar o cliente (o usuário decidiu validar no cadastro da empresa).
 11. Bugs herdados do Java: validação de CPF sem dígito verificador; rota/sentença de consulta SQL do RM divergentes
     entre seed e código (`IR_ASU_002/003`, `IR_SAU_3`); ODataParser frágil (não aplicável ao SaaS).
-12. **Sandbox do Asaas sem Pix/PDF de boleto** (29/11/2026): ver seção 10, "Pagamento no site". Não é bug do código, mas o
-    Pix do painel **nunca foi visto funcionando com dados reais**. Opção oferecida ao usuário e ainda não decidida: o servidor
-    conferir o PDF com tempo limite antes de exibir o link ("PDF indisponível, use a linha digitável").
+12. **PDF do boleto no sandbox** (`/b/pdf/...`) não respondeu em 29/11/2026 (o Pix voltou a funcionar depois que o usuário
+    cadastrou um dispositivo no painel do Asaas). Opção não decidida: conferir o PDF com tempo limite antes de exibir o link.
+14. Dois uploads simultâneos da mesma empresa podem ultrapassar o limite de vidas em poucas vidas (sem trava entre eles).
 13. A faixa de funcionários (`organizations.faixa_funcionarios`) agora só sugere o plano; nada mais depende dela para cobrar.
 
 **Decisões pendentes (perguntar ao usuário)**
@@ -597,17 +630,13 @@ caracteres sem espaços e sem sequências simples.
 
 ## 16. Próximos passos (em ordem)
 
-1. **Fase 3 — limite de vidas no agente Unimed** (desenho completo na seção 10): migration 006 em ensaio → aprovar → aplicar;
-   `modules/unimed/plan-limit.ts` com asserts; enforcement no upload (status 9 + resposta `plano`); banner na tela do agente;
-   liberação de vidas no estorno; `releaseOutOfPlanRows`; status 9 em `STAGING_STATUSES`/`run-status`/resumos; carga grátis
-   com 50 vidas. Build Gate, commit local, perguntar antes do push.
-2. **Revalidar Pix e PDF do boleto no sandbox** (`GET /api/billing/payment?method=pix` com a sessão da empresa de teste). Se
-   continuar falhando, o Italo abre chamado no Asaas (ids: `pay_0_9ffm7ibvoojbxz` e `pay_0_o8n05yuokfrtfy`).
-3. **Teste de pagamento ponta a ponta:** pagar a fatura de teste (painel do sandbox ou, com OK do usuário, simulação por API)
-   e verificar: `billing_events` com `PAYMENT_CONFIRMED`/`PAYMENT_RECEIVED` processado, `billing_expected_charges.status =
-   confirmed`, assinatura `active`, módulo liberado e o painel "Pagar fatura" sumindo sozinho.
-4. **Fase 4** (upgrade proporcional/downgrade no próximo ciclo; seção 10).
-5. **Webhook duplicado do Italo** (`/api/webhook/payments/asaas`, 404): remover ou criar a rota.
+1. **Fase 5 — painel de administração** (seção 10): subfase A = tabela `platform_admins` + guarda com MFA (`aal2`) + layout
+   `/admin` + auditoria; B = parâmetros e planos/preços (com propagação do preço às assinaturas no próximo ciclo); C = clientes
+   e controle do Asaas; D = entrar no cliente (acesso de suporte temporário); E = descontos e cortesia. Migration nova em
+   ensaio antes; Build Gate; commit por subfase; perguntar antes do push.
+2. **Testar a carga grátis com limite** (empresa nova ou reset da empresa de teste): planilha com mais de 50 vidas.
+3. **Fase 4** (upgrade proporcional/downgrade no próximo ciclo; seção 10).
+4. Testar a readmissão "Fora do plano" disparada por pagamento real (webhook), não só por estorno.5. **Webhook duplicado do Italo** (`/api/webhook/payments/asaas`, 404): remover ou criar a rota.
 6. Preços reais; Pix Automático (estudar); lint pré-existente (item 2 do backlog); atualizar o `README.md`; revogar o
    `SUPABASE_ACCESS_TOKEN`.
 7. Seguir o `ROADMAP.md`: tela de administrador de billing, política de estorno, Asaas de produção, LGPD (Sprint 2),
@@ -647,6 +676,9 @@ Documentação do legado: `C:\git_gentesync\gentesync\CONTEXTO_PROJETO.md` (WAR 
 ---
 
 ## 19. Changelog do contexto
+
+- **2026-11-29 (Fase 3 e painel)** — Limite de vidas no agente (migration 006, status 9, aviso, readmissão automática);
+  pagamento ponta a ponta validado; decisões do painel de administração (Fase 5) registradas na seção 10.
 
 - **2026-11-29 (planos por vidas + pagamento no site)** — Fases 1 e 2 concluídas e enviadas: planos por vidas escolhidos pelo
   usuário (migration 005, `PlanSelector`, checkout com `planCode`, vencimento D+3) e painel "Pagar fatura" (Pix, boleto,

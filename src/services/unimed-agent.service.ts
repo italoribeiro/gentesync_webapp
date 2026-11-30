@@ -19,6 +19,8 @@
  * =========================================================================================
  */
 
+import type { UploadPlanSummary } from "@/modules/unimed/plan-limit";
+
 /**
  * Linha retornada da tabela `unimed_staging`.
  */
@@ -132,7 +134,7 @@ export function getSituacaoRmLabel(cod: string | null): string {
 }
 
 /**
- * Traduz o status numérico (1 a 8) da máquina de estados para texto amigável.
+ * Traduz o status numérico (1 a 9) da máquina de estados para texto amigável.
  */
 export function getStatusIntegracaoLabel(status: number): string {
   const map: Record<number, string> = {
@@ -144,6 +146,7 @@ export function getStatusIntegracaoLabel(status: number): string {
     6: "6. Erro Histórico",
     7: "7. Envelope OK",
     8: "8. Erro Envelope",
+    9: "9. Fora do Plano",
   };
   return map[status] ?? `Status ${status}`;
 }
@@ -312,6 +315,8 @@ export async function uploadUnimedSpreadsheet(file: File): Promise<{
   linhasInseridas: number;
   linhasRejeitadas: number;
   rejeicoes: string[];
+  /** Limite de vidas aplicado nesta importação (nulo quando não se aplica). */
+  plano: UploadPlanSummary | null;
 }> {
   const formData = new FormData();
   formData.append("file", file);

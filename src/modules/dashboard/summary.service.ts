@@ -5,7 +5,7 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    28/11/2026
- * VERSÃO:  3.0.0
+ * VERSÃO:  3.1.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Consolida os indicadores operacionais e financeiros da organização a partir de
@@ -28,6 +28,7 @@
  * - [28/11/2026] v3.0.0: Passa a ler `agent_runs` e corrige a classificação dos status
  *   (antes `>= 3` e `>= 4` não correspondiam aos status gravados). Novos campos por lote:
  *   `runStatus` e `notIntegratedCount`.
+ * - [29/11/2026] v3.1.0: `outOfPlanCount` (status 9, fora do plano) por lote e no total.
  * =========================================================================================
  */
 
@@ -54,6 +55,8 @@ export interface AggregatedBatch {
   pendingCount: number;
   /** Linhas terminais sem integração (demitido ou não localizado no RM). */
   notIntegratedCount: number;
+  /** Linhas acima do limite de vidas do plano (status 9), sem processamento. */
+  outOfPlanCount: number;
   /** Status da execução em `agent_runs.status`. */
   runStatus: string;
 }
@@ -66,6 +69,7 @@ export interface DashboardSummaryResult {
     historySyncedCount: number;
     envelopeSyncedCount: number;
     pendingCount: number;
+    outOfPlanCount: number;
     totalBatches: number;
   };
   batches: AggregatedBatch[];
@@ -98,6 +102,7 @@ export function buildDashboardSummary(
     const historySyncedCount = counts ? c(5) + c(7) : 0;
     const envelopeSyncedCount = counts ? c(7) : 0;
     const notIntegratedCount = counts ? c(3) + c(4) : 0;
+    const outOfPlanCount = counts ? c(9) : 0;
     const pendingCount = counts
       ? c(1) + c(2) + c(5) + c(6) + c(8)
       : totalRecords;
@@ -112,6 +117,7 @@ export function buildDashboardSummary(
       envelopeSyncedCount,
       pendingCount,
       notIntegratedCount,
+      outOfPlanCount,
       runStatus: run.status,
     };
   });
@@ -127,6 +133,7 @@ export function buildDashboardSummary(
       historySyncedCount: sum((b) => b.historySyncedCount),
       envelopeSyncedCount: sum((b) => b.envelopeSyncedCount),
       pendingCount: sum((b) => b.pendingCount),
+      outOfPlanCount: sum((b) => b.outOfPlanCount),
       totalBatches: batches.length,
     },
     batches,

@@ -1,0 +1,306 @@
+/**
+ * =========================================================================================
+ * ARQUIVO: src/lib/plan-usage.ts
+ * CAMADA:  Core / Billing (Aplicação do Limite de Vidas do Plano)
+ * PRODUTO: GenteSync Enterprise SaaS
+ * AUTOR:   GenteSync Engineering
+ * DATA:    29/11/2026
+ * VERSÃO:  1.0.0
+ * =========================================================================================
+ * REGRA DE NEGÓCIO:
+ * Aplica o limite de vidas do plano (`plans.max_lives`) ao agente Unimed:
+ * - `resolveLivesPolicy`: limite e ciclo vigentes. Carga grátis = `billing_settings.free_load_max_lives`
+ *   (padrão 50) no ciclo `FREE`; assinatura em vigor = limite do plano no ciclo do período pago;
+ *   assinatura sem plano (ativação manual) = sem limite; módulo bloqueado = nada é admitido.
+ * - `planUploadAllocation` + `recordAdmittedLives`: no upload, decide quais linhas entram (ordem da
+ *   planilha) e grava as vidas admitidas em `plan_usage_lives`.
+ * - `releaseLivesOfReference`: no estorno de uma fatura, libera as vidas dela.
+ * - `releaseOutOfPlanRows`: readmite linhas "Fora do plano" (9 → 1) quando o limite permite (após
+ *   pagamento, troca de plano ou novo ciclo). Chamada no upload e quando a assinatura muda.
+ * Acesso somente pela `service_role`, sempre filtrando pela organização informada.
+ * Limitação conhecida: dois uploads simultâneos da mesma empresa podem ultrapassar o limite em
+ * poucas vidas (não há trava entre eles).
+ *
+ * CORRELAÇÕES ARQUITETURAIS:
+ * - Depende de: `modules/unimed/plan-limit.ts`, `lib/subscription-guard.ts` (`loadModuleAccess`)
+ * - Tabelas: `plan_usage_lives`, `plans`, `module_subscriptions`, `billing_settings`, `unimed_staging`
+ * - Consumido por: `api/agents/unimed/upload`, `api/agents/unimed/staging` (estorno),
+ *   `lib/billing/charges.ts` (mudança de assinatura)
+ *
+ * CHANGELOG:
+ * - [29/11/2026] v1.0.0: Criação.
+ * =========================================================================================
+ */
+
+import { io } from "next/cache";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { loadModuleAccess } from "@/lib/subscription-guard";
+import { refreshAgentRunStatusAsSystem } from "@/lib/agent-runs";
+import { UNIMED_AGENT_SLUG } from "@/modules/billing/module-access";
+import {
+  allocateLives,
+  cycleKeyFor,
+  lifeKey,
+  STATUS_OUT_OF_PLAN,
+  type LifeAllocation,
+  type LifeSource,
+} from "@/modules/unimed/plan-limit";
+
+/** Limite padrão da carga grátis quando o parâmetro não estiver disponível. */
+const DEFAULT_FREE_LOAD_MAX_LIVES = 50;
+const PAGE_SIZE = 1000;
+const WRITE_BATCH = 500;
+
+export interface LivesPolicy {
+  /** `null` = sem limite. */
+  limit: number | null;
+  cycleKey: string;
+  source: "free" | "plan" | "unlimited";
+}
+
+/**
+ * Limite e ciclo vigentes. `null` quando o módulo está bloqueado (nada deve ser admitido).
+ */
+export async function resolveLivesPolicy(
+  organizationId: string,
+  moduleSlug: string
+): Promise<LivesPolicy | null> {
+  const admin = createAdminClient();
+  const access = await loadModuleAccess(organizationId, moduleSlug);
+  await io();
+  const now = new Date();
+
+  if (access.state === "free_available" || access.state === "free_in_progress") {
+    const { data } = await admin
+      .from("billing_settings")
+      .select("value")
+      .eq("key", "free_load_max_lives")
+      .maybeSingle();
+    const parsed = Number(data?.value);
+    const limit = Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_FREE_LOAD_MAX_LIVES;
+    return { limit, cycleKey: cycleKeyFor(true, null, now), source: "free" };
+  }
+
+  if (access.state !== "subscribed" && access.state !== "past_due_grace") return null;
+
+  const { data: subscription, error } = await admin
+    .from("module_subscriptions")
+    .select("plan_id, current_period_end")
+    .eq("organization_id", organizationId)
+    .eq("module_slug", moduleSlug)
+    .maybeSingle();
+
+  if (error) throw error;
+
+  const cycleKey = cycleKeyFor(false, subscription?.current_period_end ?? null, now);
+  if (!subscription?.plan_id) return { limit: null, cycleKey, source: "unlimited" };
+
+  const { data: plan, error: planError } = await admin
+    .from("plans")
+    .select("max_lives")
+    .eq("id", subscription.plan_id)
+    .maybeSingle();
+
+  if (planError) throw planError;
+
+  const limit = (plan?.max_lives as number | null | undefined) ?? null;
+  return { limit, cycleKey, source: limit === null ? "unlimited" : "plan" };
+}
+
+/**
+ * Vidas já contadas no ciclo (paginado: o PostgREST devolve no máximo 1.000 linhas por vez).
+ */
+async function loadCountedLives(
+  admin: SupabaseClient,
+  organizationId: string,
+  moduleSlug: string,
+  cycleKey: string
+): Promise<Set<string>> {
+  const lives = new Set<string>();
+
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data, error } = await admin
+      .from("plan_usage_lives")
+      .select("life_key")
+      .eq("organization_id", organizationId)
+      .eq("module_slug", moduleSlug)
+      .eq("cycle_key", cycleKey)
+      .order("id")
+      .range(from, from + PAGE_SIZE - 1);
+
+    if (error) throw error;
+    for (const row of data ?? []) lives.add(row.life_key as string);
+    if (!data || data.length < PAGE_SIZE) break;
+  }
+
+  return lives;
+}
+
+export interface UploadAllocation {
+  policy: LivesPolicy;
+  allocation: LifeAllocation;
+}
+
+/**
+ * Decide quais linhas da fatura entram no plano (não grava nada).
+ */
+export async function planUploadAllocation(
+  organizationId: string,
+  moduleSlug: string,
+  rows: readonly LifeSource[]
+): Promise<UploadAllocation | null> {
+  const policy = await resolveLivesPolicy(organizationId, moduleSlug);
+  if (!policy) return null;
+
+  const counted =
+    policy.limit === null
+      ? new Set<string>()
+      : await loadCountedLives(createAdminClient(), organizationId, moduleSlug, policy.cycleKey);
+
+  return { policy, allocation: allocateLives(rows, counted, policy.limit) };
+}
+
+/**
+ * Grava as vidas admitidas de uma fatura no ciclo (idempotente).
+ */
+export async function recordAdmittedLives(
+  organizationId: string,
+  moduleSlug: string,
+  cycleKey: string,
+  referenceKey: string,
+  lifeKeys: readonly string[]
+): Promise<void> {
+  const admin = createAdminClient();
+  const unique = [...new Set(lifeKeys)];
+
+  for (let i = 0; i < unique.length; i += WRITE_BATCH) {
+    const { error } = await admin.from("plan_usage_lives").upsert(
+      unique.slice(i, i + WRITE_BATCH).map((life) => ({
+        organization_id: organizationId,
+        module_slug: moduleSlug,
+        cycle_key: cycleKey,
+        life_key: life,
+        reference_key: referenceKey,
+      })),
+      {
+        onConflict: "organization_id,module_slug,cycle_key,life_key,reference_key",
+        ignoreDuplicates: true,
+      }
+    );
+
+    if (error) throw error;
+  }
+}
+
+/**
+ * Libera as vidas de uma fatura estornada (em todos os ciclos).
+ */
+export async function releaseLivesOfReference(
+  organizationId: string,
+  moduleSlug: string,
+  referenceKey: string
+): Promise<void> {
+  const { error } = await createAdminClient()
+    .from("plan_usage_lives")
+    .delete()
+    .eq("organization_id", organizationId)
+    .eq("module_slug", moduleSlug)
+    .eq("reference_key", referenceKey);
+
+  if (error) throw error;
+}
+
+interface OutOfPlanRow extends LifeSource {
+  id: number;
+  num_contrato: string;
+}
+
+/**
+ * Readmite linhas "Fora do plano" (9 → 1), na ordem de importação, até o limite vigente.
+ *
+ * @returns Quantidade de linhas readmitidas
+ */
+export async function releaseOutOfPlanRows(
+  organizationId: string,
+  moduleSlug: string
+): Promise<number> {
+  const admin = createAdminClient();
+  const rows: OutOfPlanRow[] = [];
+
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data, error } = await admin
+      .from("unimed_staging")
+      .select("id, num_contrato, cpf_titular, nome_usou, nome_titular")
+      .eq("organization_id", organizationId)
+      .eq("status_integracao", STATUS_OUT_OF_PLAN)
+      .order("id")
+      .range(from, from + PAGE_SIZE - 1);
+
+    if (error) throw error;
+    rows.push(...((data ?? []) as OutOfPlanRow[]));
+    if (!data || data.length < PAGE_SIZE) break;
+  }
+
+  if (rows.length === 0) return 0;
+
+  const policy = await resolveLivesPolicy(organizationId, moduleSlug);
+  if (!policy) return 0;
+
+  const counted =
+    policy.limit === null
+      ? new Set<string>()
+      : await loadCountedLives(admin, organizationId, moduleSlug, policy.cycleKey);
+
+  // Uma única alocação na ordem de importação; vidas admitidas passam a contar no ciclo.
+  const allocation = allocateLives(rows, counted, policy.limit);
+  if (allocation.admittedIndexes.length === 0) return 0;
+
+  const admitted = allocation.admittedIndexes.map((index) => rows[index]);
+  const livesByContract = new Map<string, Set<string>>();
+
+  for (const row of admitted) {
+    const lives = livesByContract.get(row.num_contrato) ?? new Set<string>();
+    lives.add(lifeKey(row));
+    livesByContract.set(row.num_contrato, lives);
+  }
+
+  for (const [contract, lives] of livesByContract) {
+    await recordAdmittedLives(organizationId, moduleSlug, policy.cycleKey, contract, [...lives]);
+  }
+
+  const ids = admitted.map((row) => row.id);
+  for (let i = 0; i < ids.length; i += WRITE_BATCH) {
+    const { error } = await admin
+      .from("unimed_staging")
+      .update({ status_integracao: 1, motivo_erro: null })
+      .eq("organization_id", organizationId)
+      .eq("status_integracao", STATUS_OUT_OF_PLAN)
+      .in("id", ids.slice(i, i + WRITE_BATCH));
+
+    if (error) throw error;
+  }
+
+  for (const contract of livesByContract.keys()) {
+    await refreshAgentRunStatusAsSystem(organizationId, UNIMED_AGENT_SLUG, contract);
+  }
+
+  return ids.length;
+}
+
+/**
+ * Versão que nunca propaga erro (para chamadas de efeito colateral, como o webhook).
+ */
+export async function releaseOutOfPlanRowsSafely(
+  organizationId: string,
+  moduleSlug: string
+): Promise<void> {
+  try {
+    const released = await releaseOutOfPlanRows(organizationId, moduleSlug);
+    if (released > 0) {
+      console.info(`[GenteSync][PlanUsage] ${released} linha(s) readmitida(s) no plano.`);
+    }
+  } catch (error) {
+    console.error("[GenteSync][PlanUsage] Falha ao readmitir linhas fora do plano:", error);
+  }
+}

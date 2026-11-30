@@ -49,13 +49,14 @@
 - [x] **Reconciliação automática:** acompanhamento pela tela, rotina agendada diária e política por prioridade que escala com o número de clientes
 - [x] **Cadastro do webhook no Asaas** (`scripts/register-asaas-webhook.mjs`, 11 eventos, envio sequencial)
 - [x] **Fase 1 — planos por vidas** (migration 005, escolha em `/billing`, checkout com `planCode`, vencimento D+3)
-- [x] **Fase 2 — pagamento no site** (Pix QR Code/copia e cola, boleto linha digitável/PDF, cartão via Asaas). Pix e PDF do boleto aguardam o sandbox do Asaas voltar a responder para teste com dados reais
-- [ ] **Fase 3 — limite de vidas no agente Unimed** (migration 006 `plan_usage_lives`, status 9 "Fora do plano", aviso no upload, readmissão automática, carga grátis com 50 vidas)
+- [x] **Fase 2 — pagamento no site** (Pix QR Code/copia e cola, boleto linha digitável/PDF, cartão via Asaas). Pix testado no sandbox
+- [x] **Fase 3 — limite de vidas no agente Unimed** (migration 006 `plan_usage_lives`, status 9 "Fora do plano", aviso no upload, readmissão automática, carga grátis com `free_load_max_lives`)
+- [ ] **Fase 5 — painel de administração da plataforma (`/admin`)**: administradores com MFA, parâmetros, planos e preços (valem para as assinaturas atuais no próximo ciclo), clientes, controle do Asaas, entrar no cliente (acesso de suporte temporário, com registro), descontos por cliente e cortesia
 - [ ] **Fase 4 — upgrade (diferença proporcional) e downgrade (próximo ciclo)**
 - [ ] **Pix Automático** (estudo)
-- [ ] **Teste de pagamento ponta a ponta no sandbox** (fatura de teste aberta; webhook já cadastrado)
+- [x] **Teste de pagamento ponta a ponta no sandbox** (Pix pago; webhook ativou a assinatura e liberou o módulo sozinho)
 - [ ] **Preços reais dos planos** (hoje fictícios) e revisão da faixa de funcionários (autodeclarada; futura conferência pela contagem real do RM)
-- [ ] **Tela de administrador do sistema:** `billing_settings` (carência etc.), planos e preços
+- [ ] **Tela de administrador do sistema:** ver Fase 5
 - [ ] **Outros limites por plano** em `entitlements.ts` (coligadas, operadores/visualizadores, módulos); o limite de vidas é a Fase 3
 - [ ] **Política de estorno e chargeback:** hoje apenas o razão de cobranças é atualizado; falta definir o efeito no acesso
 - [ ] **Asaas de produção** (`ASAAS_API_URL`/`ASAAS_API_KEY`) e emissão de NFS-e

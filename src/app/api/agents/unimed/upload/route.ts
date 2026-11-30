@@ -8,9 +8,12 @@
  * Recebe o upload multipart/form-data da fatura Unimed, aciona o motor de Data Quality
  * (`parseUnimedExcel`), previne duplicidade de contrato por organização e persiste os
  * registros válidos em lotes (batch insert) no Supabase.
+ * Aplica o limite de vidas do plano: as vidas acima do limite do ciclo (ordem da planilha) entram
+ * com status 9 ("Fora do plano") e a resposta traz o resumo `plano` para o aviso da tela.
  *
  * CHANGELOG:
  * - [24/11/2026] v1.0.0: Criação do endpoint de upload multi-tenant.
+ * - [29/11/2026] v1.1.0: Limite de vidas do plano (status 9 e resumo `plano` na resposta).
  * =========================================================================================
  */
 
@@ -18,7 +21,14 @@ import { NextRequest, NextResponse } from "next/server";
 import { getActiveOrgContext } from "@/lib/supabase/server";
 import { guardAgentOperation, guardErrorResponse } from "@/lib/subscription-guard";
 import { MODULE_SLUGS, UNIMED_AGENT_SLUG } from "@/modules/billing/module-access";
-import { registerUploadRun } from "@/lib/agent-runs";
+import { refreshAgentRunStatus, registerUploadRun } from "@/lib/agent-runs";
+import {
+  planUploadAllocation,
+  recordAdmittedLives,
+  releaseLivesOfReference,
+  releaseOutOfPlanRows,
+} from "@/lib/plan-usage";
+import { lifeKey, STATUS_OUT_OF_PLAN } from "@/modules/unimed/plan-limit";
 import { parseUnimedExcel } from "@/modules/unimed/parser";
 
 const INSERT_BATCH_SIZE = 200;
@@ -86,26 +96,59 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 2. Inserção em lotes no Supabase (Status 1 = Pendente de Auditoria)
-    const rowsToInsert = report.registros.map((row) => ({
+    // 2. Limite de vidas do plano. Linhas "Fora do plano" de faturas anteriores têm prioridade
+    //    (ordem de importação), por isso são readmitidas antes de alocar esta fatura.
+    const moduleSlug = MODULE_SLUGS.COPARTICIPACAO;
+    const numContrato = report.numContratoDetectado;
+    await releaseOutOfPlanRows(organizationId, moduleSlug);
+    const planned = await planUploadAllocation(organizationId, moduleSlug, report.registros);
+    const outOfPlan = new Set(planned?.allocation.outOfPlanIndexes ?? []);
+    const limitText = planned?.policy.limit ?? null;
+
+    // 3. Inserção em lotes no Supabase (1 = Pendente de Auditoria; 9 = Fora do plano)
+    const rowsToInsert = report.registros.map((row, index) => ({
       organization_id: organizationId,
       uploaded_by: user.id,
-      status_integracao: 1,
       ...row,
+      status_integracao: outOfPlan.has(index) ? STATUS_OUT_OF_PLAN : 1,
+      motivo_erro: outOfPlan.has(index)
+        ? `Fora do plano: limite de ${limitText} vidas do ciclo atingido.`
+        : null,
     }));
 
-    for (let i = 0; i < rowsToInsert.length; i += INSERT_BATCH_SIZE) {
-      const batch = rowsToInsert.slice(i, i + INSERT_BATCH_SIZE);
-      const { error: insertError } = await supabase
-        .from("unimed_staging")
-        .insert(batch);
+    try {
+      for (let i = 0; i < rowsToInsert.length; i += INSERT_BATCH_SIZE) {
+        const batch = rowsToInsert.slice(i, i + INSERT_BATCH_SIZE);
+        const { error: insertError } = await supabase.from("unimed_staging").insert(batch);
+        if (insertError) throw insertError;
+      }
 
-      if (insertError) throw insertError;
+      if (planned) {
+        const admittedLives = planned.allocation.admittedIndexes.map((index) =>
+          lifeKey(report.registros[index])
+        );
+        await recordAdmittedLives(
+          organizationId,
+          moduleSlug,
+          planned.policy.cycleKey,
+          numContrato,
+          admittedLives
+        );
+      }
+    } catch (error) {
+      // Desfaz a carga parcial para não deixar linhas sem contagem de vidas (e vice-versa).
+      await supabase
+        .from("unimed_staging")
+        .delete()
+        .eq("organization_id", organizationId)
+        .eq("num_contrato", numContrato);
+      await releaseLivesOfReference(organizationId, moduleSlug, numContrato).catch(() => undefined);
+      throw error;
     }
 
     await registerUploadRun(ctx, {
       agentSlug: UNIMED_AGENT_SLUG,
-      referenceKey: report.numContratoDetectado,
+      referenceKey: numContrato,
       totalRows: report.linhasValidas,
       totalAmount: report.valorTotalValido,
       metadata: {
@@ -115,6 +158,19 @@ export async function POST(request: NextRequest) {
         linhasRejeitadas: report.linhasRejeitadas,
       },
     });
+    await refreshAgentRunStatus(ctx, UNIMED_AGENT_SLUG, numContrato);
+
+    const plano = planned
+      ? {
+          origem: planned.policy.source,
+          limite: planned.policy.limit,
+          vidasUsadasNoCiclo: planned.allocation.usedAfter,
+          vidasNovasAdmitidas: planned.allocation.newLives.length,
+          vidasJaContadas: planned.allocation.reusedLives.length,
+          vidasForaDoPlano: planned.allocation.outOfPlanLives.length,
+          linhasForaDoPlano: planned.allocation.outOfPlanIndexes.length,
+        }
+      : null;
 
     return NextResponse.json({
       status: "SUCESSO",
@@ -124,6 +180,7 @@ export async function POST(request: NextRequest) {
       linhasRejeitadas: report.linhasRejeitadas,
       valorTotalValido: report.valorTotalValido,
       rejeicoes: report.rejeicoes.slice(0, 100),
+      plano,
     });
   } catch (error: unknown) {
     const guarded = guardErrorResponse(error);

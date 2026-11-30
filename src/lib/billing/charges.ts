@@ -5,7 +5,7 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    28/11/2026
- * VERSÃO:  1.0.0
+ * VERSÃO:  1.1.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Grava no razão `billing_expected_charges` (o que esperamos receber) cada cobrança vista no
@@ -23,10 +23,12 @@
  *
  * CHANGELOG:
  * - [28/11/2026] v1.0.0: Criação da gravação de cobranças no razão e do estado da assinatura.
+ * - [29/11/2026] v1.1.0: Mudança de assinatura readmite linhas "Fora do plano" (`releaseOutOfPlanRowsSafely`).
  * =========================================================================================
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { releaseOutOfPlanRowsSafely } from "@/lib/plan-usage";
 import { reaisToCents, referencePeriodOf } from "@/modules/billing/asaas-mapping";
 import {
   chargeStatusFromAsaas,
@@ -208,5 +210,9 @@ export async function saveSubscriptionState(
     .eq("id", row.id);
 
   if (error) throw error;
+
+  // Pagamento, renovação ou troca de plano podem abrir espaço no limite de vidas: readmite as
+  // linhas "Fora do plano" (nunca derruba o processamento da cobrança).
+  await releaseOutOfPlanRowsSafely(row.organization_id, row.module_slug);
   return true;
 }

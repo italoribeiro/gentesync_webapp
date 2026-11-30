@@ -5,7 +5,7 @@
  * PRODUTO: GenteSync Enterprise SaaS - Agente Coparticipação Unimed
  * AUTOR:   GenteSync Engineering
  * DATA:    24/11/2026
- * VERSÃO:  1.0.0
+ * VERSÃO:  1.1.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * - GET:    Lista os contratos disponíveis na organização e, quando `numContrato` é
@@ -15,6 +15,7 @@
  *
  * CHANGELOG:
  * - [24/11/2026] v1.0.0: Criação dos endpoints GET e DELETE /api/agents/unimed/staging.
+ * - [29/11/2026] v1.1.0: O estorno libera as vidas da fatura no limite do plano e readmite linhas "Fora do plano".
  * =========================================================================================
  */
 
@@ -28,6 +29,7 @@ import {
 } from "@/lib/subscription-guard";
 import { MODULE_SLUGS, UNIMED_AGENT_SLUG } from "@/modules/billing/module-access";
 import { deleteAgentRun } from "@/lib/agent-runs";
+import { releaseLivesOfReference, releaseOutOfPlanRowsSafely } from "@/lib/plan-usage";
 
 /**
  * GET /api/agents/unimed/staging?numContrato=...
@@ -133,6 +135,11 @@ export async function DELETE(request: NextRequest) {
     }
 
     await deleteAgentRun(ctx, UNIMED_AGENT_SLUG, numContrato);
+
+    // As vidas da fatura estornada deixam de contar no limite do plano; o espaço liberado
+    // readmite linhas "Fora do plano" de outras faturas.
+    await releaseLivesOfReference(organizationId, MODULE_SLUGS.COPARTICIPACAO, numContrato);
+    await releaseOutOfPlanRowsSafely(organizationId, MODULE_SLUGS.COPARTICIPACAO);
 
     return NextResponse.json({
       status: "SUCESSO",

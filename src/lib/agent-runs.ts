@@ -5,7 +5,7 @@
  * PRODUTO: GenteSync Enterprise SaaS - Agente Coparticipação Unimed
  * AUTOR:   GenteSync Engineering
  * DATA:    28/11/2026
- * VERSÃO:  1.0.2
+ * VERSÃO:  1.1.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Mantém a tabela `agent_runs` (uma linha por fatura/carga):
@@ -28,14 +28,16 @@
  * - [28/11/2026] v1.0.0: Criação do registro de execuções (upload, status e estorno).
  * - [28/11/2026] v1.0.1: Grava `metadata.statusCounts` para o resumo ler de `agent_runs`.
  * - [28/11/2026] v1.0.2: Passa a usar o client admin (o usuário autenticado não tem privilégio em `agent_runs`).
+ * - [29/11/2026] v1.1.0: Conta o status 9 ("Fora do plano") e `refreshAgentRunStatusAsSystem` (sem usuário).
  * =========================================================================================
  */
 
+import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ActiveOrgContext } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { deriveRunStatus, type StagingStatusCounts } from "@/modules/unimed/run-status";
 
-const STAGING_STATUSES = [1, 2, 3, 4, 5, 6, 7, 8] as const;
+const STAGING_STATUSES = [1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
 
 /**
  * Dados da execução gravados no upload.
@@ -78,15 +80,16 @@ export async function registerUploadRun(
  * Conta as linhas da staging da fatura por `status_integracao`.
  */
 async function countStagingByStatus(
-  ctx: ActiveOrgContext,
+  client: SupabaseClient,
+  organizationId: string,
   numContrato: string
 ): Promise<StagingStatusCounts> {
   const results = await Promise.all(
     STAGING_STATUSES.map((status) =>
-      ctx.supabase
+      client
         .from("unimed_staging")
         .select("id", { count: "exact", head: true })
-        .eq("organization_id", ctx.organizationId)
+        .eq("organization_id", organizationId)
         .eq("num_contrato", numContrato)
         .eq("status_integracao", status)
     )
@@ -109,15 +112,36 @@ export async function refreshAgentRunStatus(
   agentSlug: string,
   referenceKey: string
 ): Promise<void> {
+  await refreshRunStatus(ctx.supabase, ctx.organizationId, agentSlug, referenceKey);
+}
+
+/**
+ * Mesmo que `refreshAgentRunStatus`, para rotinas sem usuário (webhook, sincronização): conta as
+ * linhas com a `service_role`, sempre filtrando pela organização informada.
+ */
+export async function refreshAgentRunStatusAsSystem(
+  organizationId: string,
+  agentSlug: string,
+  referenceKey: string
+): Promise<void> {
+  await refreshRunStatus(createAdminClient(), organizationId, agentSlug, referenceKey);
+}
+
+async function refreshRunStatus(
+  client: SupabaseClient,
+  organizationId: string,
+  agentSlug: string,
+  referenceKey: string
+): Promise<void> {
   try {
-    const counts = await countStagingByStatus(ctx, referenceKey);
+    const counts = await countStagingByStatus(client, organizationId, referenceKey);
     const status = deriveRunStatus(counts);
 
     // Preserva o restante do metadata (arquivo, linhas rejeitadas etc.) e atualiza os contadores.
     const { data: current, error: readError } = await createAdminClient()
       .from("agent_runs")
       .select("metadata")
-      .eq("organization_id", ctx.organizationId)
+      .eq("organization_id", organizationId)
       .eq("agent_slug", agentSlug)
       .eq("reference_key", referenceKey)
       .maybeSingle();
@@ -132,7 +156,7 @@ export async function refreshAgentRunStatus(
         metadata: { ...(current.metadata ?? {}), statusCounts: counts },
         updated_at: new Date().toISOString(),
       })
-      .eq("organization_id", ctx.organizationId)
+      .eq("organization_id", organizationId)
       .eq("agent_slug", agentSlug)
       .eq("reference_key", referenceKey);
 

@@ -7,7 +7,7 @@
  * PRODUTO: GenteSync Enterprise SaaS - Agente Coparticipação Unimed
  * AUTOR:   GenteSync Engineering
  * DATA:    24/11/2026
- * VERSÃO:  1.0.0
+ * VERSÃO:  1.1.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Orquestra visualmente o fluxo completo da Coparticipação Unimed (Upload → Auditoria RM →
@@ -16,6 +16,7 @@
  *
  * CHANGELOG:
  * - [24/11/2026] v1.0.0: Criação do Dashboard completo do Agente Unimed (MVP Final).
+ * - [29/11/2026] v1.1.0: Aviso de vidas "Fora do plano" (`PlanLimitNotice`) e status 9.
  * =========================================================================================
  */
 
@@ -51,6 +52,12 @@ import {
 import { UploadDropzone } from "./components/UploadDropzone";
 import { AuditProgress } from "./components/AuditProgress";
 import { PanicButton } from "./components/PanicButton";
+import { PlanLimitNotice } from "./components/PlanLimitNotice";
+import {
+  outOfPlanMessage,
+  summarizeOutOfPlan,
+  type UploadPlanSummary,
+} from "@/modules/unimed/plan-limit";
 
 type ActiveTab = "analitica" | "kanban" | "preview-historico" | "preview-envelope";
 
@@ -66,6 +73,11 @@ export default function UnimedCopartAgentPage() {
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<ChunkProgressState | null>(null);
   const [banner, setBanner] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+  /** Resumo do limite de vidas da última importação (aviso de "Fora do plano"). */
+  const [uploadPlan, setUploadPlan] = useState<{
+    numContrato: string;
+    plano: UploadPlanSummary | null;
+  } | null>(null);
 
   const [folha, setFolha] = useState<FolhaContextParams>({
     anoComp: new Date().getFullYear(),
@@ -79,6 +91,7 @@ export default function UnimedCopartAgentPage() {
 
   const canExecute = hasPermission(role, "agent:execute");
   const canPanic = hasPermission(role, "agent:panic");
+  const canManageBilling = hasPermission(role, "billing:manage");
 
   /**
    * Recarrega a lista de contratos e os registros analíticos da fatura selecionada.
@@ -116,6 +129,15 @@ export default function UnimedCopartAgentPage() {
     [registros, folha]
   );
 
+  const outOfPlanNotice = useMemo(
+    () =>
+      outOfPlanMessage(
+        summarizeOutOfPlan(registros),
+        uploadPlan && uploadPlan.numContrato === contratoAtivo ? uploadPlan.plano : null
+      ),
+    [registros, uploadPlan, contratoAtivo]
+  );
+
   const hasEnvelopeRecords = useMemo(
     () => registros.some((r) => r.status_integracao === 7),
     [registros]
@@ -129,6 +151,7 @@ export default function UnimedCopartAgentPage() {
     setBanner(null);
     try {
       const resp = await uploadUnimedSpreadsheet(file);
+      setUploadPlan({ numContrato: resp.numContrato, plano: resp.plano ?? null });
       setBanner({
         type: "ok",
         text: `Fatura ${resp.numContrato} importada: ${resp.linhasInseridas} válidas e ${resp.linhasRejeitadas} rejeitadas no Data Quality.`,
@@ -338,6 +361,14 @@ export default function UnimedCopartAgentPage() {
         >
           {banner.text}
         </div>
+      )}
+
+      {outOfPlanNotice && (
+        <PlanLimitNotice
+          title={outOfPlanNotice.title}
+          text={outOfPlanNotice.text}
+          canManageBilling={canManageBilling}
+        />
       )}
 
       <AuditProgress progress={progress} />

@@ -70,6 +70,7 @@ export function BatchesTable({ batches }: BatchesTableProps) {
                     historySyncedCount={batch.historySyncedCount}
                     envelopeSyncedCount={batch.envelopeSyncedCount}
                     notIntegratedCount={batch.notIntegratedCount}
+                    outOfPlanCount={batch.outOfPlanCount ?? 0}
                   />
                 </td>
               </tr>

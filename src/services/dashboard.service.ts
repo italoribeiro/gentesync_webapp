@@ -43,6 +43,8 @@ export interface DashboardBatchItem {
   pendingCount: number;
   /** Linhas terminais sem integração (demitido ou não localizado no RM). */
   notIntegratedCount: number;
+  /** Linhas fora do plano (status 9). */
+  outOfPlanCount?: number;
   /** Status da execução (`agent_runs.status`). */
   runStatus: string;
 }
