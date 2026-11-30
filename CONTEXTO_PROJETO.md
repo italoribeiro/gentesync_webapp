@@ -104,7 +104,7 @@ TypeScript (seção 18).
 Em 30/11/2026 ficaram prontas as subfases A, B e C do painel de administração (seção 10, "Painel de administração"):
 migration 007, guarda com MFA, telas `/admin` (visão geral, clientes e ficha, planos e preços, parâmetros, controle do Asaas,
 autenticadores), auditoria imutável e o valor contratado por assinatura. Validado com `tsc`, `eslint`, `next build` e um teste
-ponta a ponta com MFA real. Foi criado o usuário administrador compartilhado `levisys.sistema+admin@gmail.com` (senha com o
+ponta a ponta com MFA real. Foi criado o usuário administrador compartilhado `gentesync.admin@gmail.com` (senha com o
 usuário; o primeiro app autenticador é cadastrado no primeiro acesso a `/admin`). **Próximo passo:** subfase D (entrar no
 sistema do cliente) e E (descontos e cortesia); depois a Fase 4 (upgrade/downgrade). Pendências paralelas: webhook duplicado
 do Italo; preços reais; testar carga grátis com limite.
@@ -411,7 +411,7 @@ simultâneos da mesma empresa podem passar do limite em poucas vidas (sem trava)
   auditoria (`/api/admin/security-log`). **Bootstrap:** enquanto o usuário não tem autenticador, quem tiver a senha cadastra o
   primeiro; fazer o primeiro acesso logo.
 - **Usuário administrador:** um único, compartilhado (decisão do usuário; auditoria registra "admin fez X"):
-  `levisys.sistema+admin@gmail.com`, label "Equipe GenteSync". Gerenciar: `node scripts/grant-platform-admin.mjs --email
+  `gentesync.admin@gmail.com`, label "Equipe GenteSync". Gerenciar: `node scripts/grant-platform-admin.mjs --email
   <e-mail> --label "<nome>" [--create] [--revoke] [--apply]` (ensaio por padrão; `--create` cria o usuário com senha
   aleatória exibida uma vez). Sem empresa vinculada: o layout do sistema dos clientes manda o administrador para `/admin`.
 - **Telas** (`src/app/admin/(painel)/*`, moldura `AdminShell`, hook `use-admin-data.ts`, textos `modules/admin/admin-labels.ts`):
@@ -682,7 +682,7 @@ caracteres sem espaços e sem sequências simples.
    `getActiveOrgContext`/`requireModuleAccess`/layout. **E — descontos e cortesia:** desconto por cliente (% ou R$, N ciclos ou
    sem prazo) aplicado em `contracted_price_cents` + valor da assinatura no Asaas; cortesia = ativação manual sem cobrança.
    Também: trocar o plano de um cliente (reaproveitar a Fase 4) e carga grátis extra. Migration em ensaio antes; Build Gate.
-2. **Primeiro acesso ao painel** pelo usuário: entrar com `levisys.sistema+admin@gmail.com`, cadastrar o app autenticador; o
+2. **Primeiro acesso ao painel** pelo usuário: entrar com `gentesync.admin@gmail.com`, cadastrar o app autenticador; o
    Italo cadastra o dele em "Autenticadores".
 2. **Testar a carga grátis com limite** (empresa nova ou reset da empresa de teste): planilha com mais de 50 vidas.
 3. **Fase 4** (upgrade proporcional/downgrade no próximo ciclo; seção 10).
@@ -726,6 +726,9 @@ Documentação do legado: `C:\git_gentesync\gentesync\CONTEXTO_PROJETO.md` (WAR 
 ---
 
 ## 19. Changelog do contexto
+
+- **2026-11-30 (e-mail do admin)** — O usuário administrador passou de `levisys.sistema+admin@gmail.com` para
+  `gentesync.admin@gmail.com` (mesmo usuário e acesso; senha inalterada).
 
 - **2026-11-30 (painel A–C)** — Painel de administração: migration 007, guarda com MFA, telas, auditoria imutável, valor
   contratado, mudança de preço ao próximo ciclo, usuário administrador compartilhado criado. Seção 10 detalha.
