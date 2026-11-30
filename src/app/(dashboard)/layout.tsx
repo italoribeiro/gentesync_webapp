@@ -5,7 +5,7 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    26/11/2026
- * VERSÃO:  1.6.0
+ * VERSÃO:  1.7.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Protege todas as rotas internas do Dashboard no servidor:
@@ -26,9 +26,11 @@
  * - [28/11/2026] v1.5.0: Cadeado por módulo (`loadModuleAccess`) no lugar do status global
  *   de assinatura da organização.
  * - [29/11/2026] v1.6.0: Administrador da plataforma sem empresa é levado ao `/admin`.
+ * - [30/11/2026] v1.7.0: Empresa ativa por `resolveActiveMembership` e faixa "modo suporte".
  * =========================================================================================
  */
 
+import { resolveActiveMembership } from "@/lib/supabase/membership";
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
@@ -36,6 +38,7 @@ import { getRoleMetadata, hasPermission } from "@/lib/rbac";
 import { DashboardSidebar } from "@/components/dashboard-sidebar";
 import { loadModuleAccess } from "@/lib/subscription-guard";
 import { isPlatformAdmin } from "@/lib/admin/guard";
+import { SupportModeBanner } from "./components/SupportModeBanner";
 import { PRODUCT_MODULES } from "@/modules/navigation/module-registry";
 
 async function AuthenticatedDashboardShell({
@@ -52,12 +55,7 @@ async function AuthenticatedDashboardShell({
     redirect("/login");
   }
 
-  const { data: membership } = await supabase
-    .from("organization_members")
-    .select("organization_id, role, organizations(name)")
-    .eq("user_id", user.id)
-    .limit(1)
-    .maybeSingle();
+  const membership = await resolveActiveMembership(supabase, user.id);
 
   // Administrador da plataforma (sem empresa) vai para o painel de administração; qualquer outra
   // conta nova sem empresa cadastrada conclui o onboarding empresarial.
@@ -65,20 +63,13 @@ async function AuthenticatedDashboardShell({
     redirect((await isPlatformAdmin(user.id)) ? "/admin" : "/onboarding");
   }
 
-  const orgData = Array.isArray(membership.organizations)
-    ? membership.organizations[0]
-    : membership.organizations;
-
-  if (!orgData) {
-    redirect("/onboarding");
-  }
 
   const role = membership.role ?? "viewer";
   const roleMeta = getRoleMetadata(role);
   const canConfigureRm = hasPermission(role, "rm:configure");
   const canManageTeam = hasPermission(role, "team:manage");
 
-  const orgName = orgData.name ?? "Minha Organização";
+  const orgName = membership.orgName ?? "Minha Organização";
   const moduleAccess = await Promise.all(
     PRODUCT_MODULES.map(async (module) => ({
       slug: module.slug,
@@ -98,7 +89,12 @@ async function AuthenticatedDashboardShell({
         canManageTeam={canManageTeam}
         lockedModules={lockedModules}
       />
-      <main className="flex-1 overflow-y-auto p-6 md:p-8">{children}</main>
+      <main className="flex-1 overflow-y-auto">
+        {membership.supportExpiresAt && (
+          <SupportModeBanner orgName={orgName} expiresAt={membership.supportExpiresAt} />
+        )}
+        <div className="p-6 md:p-8">{children}</div>
+      </main>
     </div>
   );
 }

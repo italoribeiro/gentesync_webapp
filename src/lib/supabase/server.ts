@@ -20,6 +20,7 @@ import { createServerClient } from "@supabase/ssr";
 import { SupabaseClient, User } from "@supabase/supabase-js";
 import { io } from "next/cache";
 import { cookies } from "next/headers";
+import { resolveActiveMembership } from "@/lib/supabase/membership";
 
 /**
  * Lançado quando não há sessão válida. As rotas de API o convertem em HTTP 401 (`guardErrorResponse`).
@@ -93,14 +94,9 @@ export async function getActiveOrgContext(): Promise<ActiveOrgContext> {
     throw new AuthRequiredError();
   }
 
-  const { data: membership, error: memberError } = await supabase
-    .from("organization_members")
-    .select("organization_id, role")
-    .eq("user_id", user.id)
-    .limit(1)
-    .single();
+  const membership = await resolveActiveMembership(supabase, user.id);
 
-  if (memberError || !membership) {
+  if (!membership) {
     throw new Error("Usuário sem organização vinculada no GenteSync.");
   }
 

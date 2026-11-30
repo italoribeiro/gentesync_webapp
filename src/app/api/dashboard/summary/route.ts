@@ -27,6 +27,7 @@
  * =========================================================================================
  */
 
+import { resolveActiveMembership } from "@/lib/supabase/membership";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -55,12 +56,7 @@ export async function GET() {
     }
 
     // Resolve organização ativa, papel RBAC e status da assinatura
-    const { data: membership } = await supabase
-      .from("organization_members")
-      .select("organization_id, role")
-      .eq("user_id", user.id)
-      .limit(1)
-      .maybeSingle();
+    const membership = await resolveActiveMembership(supabase, user.id);
 
     if (!membership?.organization_id) {
       return NextResponse.json(

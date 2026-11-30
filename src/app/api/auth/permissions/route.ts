@@ -17,6 +17,7 @@
  * =========================================================================================
  */
 
+import { resolveActiveMembership } from "@/lib/supabase/membership";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { hasPermission } from "@/lib/rbac";
@@ -31,12 +32,7 @@ export async function GET() {
     return NextResponse.json({ error: "Não autenticado." }, { status: 401 });
   }
 
-  const { data: membership } = await supabase
-    .from("organization_members")
-    .select("role")
-    .eq("user_id", user.id)
-    .limit(1)
-    .maybeSingle();
+  const membership = await resolveActiveMembership(supabase, user.id);
 
   const role = membership?.role ?? "viewer";
 

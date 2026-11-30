@@ -20,6 +20,7 @@
  * =========================================================================================
  */
 
+import { resolveActiveMembership } from "@/lib/supabase/membership";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -37,12 +38,7 @@ async function resolveAdminContext() {
     return { error: "Não autenticado.", status: 401 as const };
   }
 
-  const { data: membership } = await supabase
-    .from("organization_members")
-    .select("organization_id, role")
-    .eq("user_id", user.id)
-    .limit(1)
-    .maybeSingle();
+  const membership = await resolveActiveMembership(supabase, user.id);
 
   if (!membership?.organization_id) {
     return { error: "Usuário sem organização vinculada.", status: 403 as const };

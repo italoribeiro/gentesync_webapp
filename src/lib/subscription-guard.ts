@@ -39,6 +39,7 @@
  * =========================================================================================
  */
 
+import { resolveActiveMembership } from "@/lib/supabase/membership";
 import { io } from "next/cache";
 import { redirect } from "next/navigation";
 import { NextResponse } from "next/server";
@@ -130,12 +131,7 @@ export async function requireModuleAccess(
     redirect("/login");
   }
 
-  const { data: membership } = await supabase
-    .from("organization_members")
-    .select("organization_id, role")
-    .eq("user_id", user.id)
-    .limit(1)
-    .maybeSingle();
+  const membership = await resolveActiveMembership(supabase, user.id);
 
   if (!membership?.organization_id) {
     redirect("/onboarding");

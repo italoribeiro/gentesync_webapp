@@ -15,8 +15,9 @@
 > pessoais ou dados reais de clientes.
 
 **Última atualização do contexto:** 30/11/2026. Fases 1, 2 e 3 concluídas; **painel de administração (Fase 5) com as
-subfases A, B e C prontas** (base com MFA, parâmetros, planos e preços, clientes, controle do Asaas). **Próximo trabalho:
-subfase D (entrar no sistema do cliente) e E (descontos e cortesia)**, depois a Fase 4. Veja "Onde o trabalho parou" (seção 2).
+subfases A a D prontas** (base com MFA, parâmetros, planos e preços, clientes, controle do Asaas, entrar no sistema do
+cliente). **Próximo trabalho: subfase E (descontos, cortesia, troca de plano pelo admin, carga grátis extra)**, depois a
+Fase 4. Veja "Onde o trabalho parou" (seção 2).
 
 ---
 
@@ -95,19 +96,19 @@ TypeScript (seção 18).
 | **Fase 2** — pagamento no site: Pix e boleto (`PaymentPanel`, `/api/billing/payment`); cartão só na fatura do Asaas | ✅ Pronto (`5ea9550`). Pix testado pelo usuário em 29/11/2026 (depois de cadastrar um dispositivo no painel do Asaas); no sandbox, o QR Code é pago pelo próprio painel do Asaas |
 | **Fase 3** — limite de vidas no agente Unimed (migration 006, status 9 "Fora do plano", aviso no upload, readmissão automática, carga grátis com `free_load_max_lives`) | ✅ Pronto, testado com sessão real (upload acima do limite, vida repetida, estorno e readmissão) |
 | **Fase 5 A–C** — painel `/admin`: administradores com MFA, parâmetros, planos e preços (propagação ao próximo ciclo), clientes, controle do Asaas, auditoria imutável | ✅ Pronto, testado com MFA real (TOTP calculado no teste) e sessão real |
-| **Fase 5 D–E** — entrar no sistema do cliente (acesso de suporte temporário); descontos e cortesia | ❌ **Próximo trabalho** |
+| **Fase 5 D** — entrar no sistema do cliente (modo suporte, proprietário por 2 h, prazo imposto pelo banco) | ✅ Pronto, 22 verificações ponta a ponta |
+| **Fase 5 E** — descontos, cortesia, troca de plano pelo admin, carga grátis extra | ❌ **Próximo trabalho** |
 | **Fase 4** — upgrade imediato com diferença proporcional, downgrade no próximo ciclo | ❌ Depois da Fase 5 |
 | Teste de pagamento ponta a ponta | ✅ 29/11/2026: Pix pago no painel do sandbox; webhook `PAYMENT_RECEIVED` processado, cobrança `confirmed`, assinatura `active` e módulo liberado sozinho |
 | Preços reais, tela de administrador de billing, estorno/chargeback, Asaas produção, NFS-e, Pix Automático | ❌ Backlog |
 
 ### Onde o trabalho parou
-Em 30/11/2026 ficaram prontas as subfases A, B e C do painel de administração (seção 10, "Painel de administração"):
-migration 007, guarda com MFA, telas `/admin` (visão geral, clientes e ficha, planos e preços, parâmetros, controle do Asaas,
-autenticadores), auditoria imutável e o valor contratado por assinatura. Validado com `tsc`, `eslint`, `next build` e um teste
-ponta a ponta com MFA real. Foi criado o usuário administrador compartilhado `gentesync.admin@gmail.com` (senha com o
-usuário; o primeiro app autenticador é cadastrado no primeiro acesso a `/admin`). **Próximo passo:** subfase D (entrar no
-sistema do cliente) e E (descontos e cortesia); depois a Fase 4 (upgrade/downgrade). Pendências paralelas: webhook duplicado
-do Italo; preços reais; testar carga grátis com limite.
+Em 30/11/2026 ficaram prontas as subfases A a D do painel de administração (seção 10, "Fase 5"). A D (modo suporte) entrou
+com a migration 008 e a resolução única da empresa ativa (`lib/supabase/membership.ts`). Tudo validado com `tsc`, `eslint`,
+`next build` e testes ponta a ponta com MFA real. O usuário administrador compartilhado é `gentesync.admin@gmail.com`
+(senha com o usuário; o usuário já cadastrou o autenticador dele; o Italo cadastra o dele em "Autenticadores"). **Próximo
+passo:** subfase E (descontos, cortesia, troca de plano pelo admin, carga grátis extra); depois a Fase 4. Pendências
+paralelas: webhook duplicado do Italo; preços reais; testar carga grátis com limite.
 ---
 
 ## 3. Ambientes e acessos (sem segredos)
@@ -179,8 +180,9 @@ src/
 │                                     #   empty-state, sidebar-nav-link, sidebar-module-group, dashboard-sidebar,
 │                                     #   copy-field, segmented-control, data-table, kpi-card
 ├── app/admin/                        # Painel da plataforma: mfa/ (2ª etapa) e (painel)/ (layout com guarda + telas)
-├── app/api/admin/                    # APIs do painel (overview, settings, plans, clients, clients/[id], sync, monitor, security-log)
-├── lib/admin/                        # guard, route, audit, settings, plans, clients, monitor, overview
+├── app/api/admin/                    # APIs do painel (overview, settings, plans, clients, clients/[id], sync, support, monitor, security-log)
+├── app/api/support/exit/             # Sair do modo suporte (chamado pela faixa no sistema do cliente)
+├── lib/admin/                        # guard, route, audit, settings, plans, clients, monitor, overview, support
 ├── modules/admin/                    # settings-registry, price-change, overview, admin-labels (puros)
 ├── lib/
 │   ├── supabase/{client,server,admin}.ts   # server.ts: createClient (com io()) e getActiveOrgContext
@@ -202,7 +204,7 @@ src/
 scripts/register-asaas-webhook.mjs    # Provisionamento do webhook (idempotente; --apply)
 scripts/grant-platform-admin.mjs      # Concede/retira acesso ao /admin (ensaio por padrão; --create, --revoke, --apply)
 scripts/apply-migration.mjs           # Aplica migration pela Management API: ensaio por padrão, --apply para gravar
-supabase/migrations/001..007_*.sql    # Ver seção 6
+supabase/migrations/001..008_*.sql    # Ver seção 6
 vercel.json                           # Cron diário
 ```
 
@@ -217,6 +219,11 @@ vercel.json                           # Cron diário
   `trial_ends_at`, `create_tenant_for_user`) está dentro da 001.
 - `003_security_hardening.sql`: remove `authenticated_insert_organizations` e `authenticated_insert_own_membership`.
 - `004_billing_foundation.sql`: tabelas de billing, triggers de imutabilidade, RLS e `claim_free_load`.
+- `008_support_access.sql` (**aplicada em 30/11/2026**): `organization_members.support_expires_at` (vínculo de suporte do
+  painel); a política `select_own_membership` (para `authenticated`) e `user_organization_ids()` ignoram vínculo de suporte
+  vencido — como as demais políticas consultam `organization_members` por subconsulta, o prazo vale para todas as tabelas;
+  as funções da Equipe (`get_organization_members_with_email`, `add_…`, `remove_…`) checam o prazo e não listam vínculos de
+  suporte.
 - `007_platform_admin.sql` (**aplicada em 29/11/2026**): `platform_admins`, `platform_audit_logs` (imutável por trigger),
   `module_subscriptions.contracted_price_cents` (preenchida com o preço do plano nas assinaturas existentes) e
   `billing_settings.first_due_days = 3`.
@@ -234,7 +241,7 @@ vercel.json                           # Cron diário
 | Tabela | Observações |
 | :--- | :--- |
 | `organizations` | Empresa: `name`, `cnpj` (único), endereço, contatos, `admin_*`, `qtd_coligadas`, `operadoras text[]`, `faixa_funcionarios` (texto autodeclarado). Colunas **legadas e não usadas pelo app:** `plan`, `subscription_status` (o onboarding ainda grava `inactive`), `trial_ends_at` |
-| `organization_members` | `(organization_id, user_id)` PK; `role`: `owner`, `admin`, `operator`, `viewer` |
+| `organization_members` | `(organization_id, user_id)` PK; `role`: `owner`, `admin`, `operator`, `viewer`; `support_expires_at` (só no vínculo de suporte do painel: o acesso termina neste instante) |
 | `rm_connections` | Uma por organização; `host_url`, `auth_user`, `encrypted_auth_pass` (AES-256-GCM), rotas, códigos de sentença/coligada, eventos (verbas) |
 | `unimed_staging` | Linhas da planilha + enriquecimento do RM + `status_integracao` 1–8, `recibo_rm`, `motivo_erro`. Colunas legadas NOT NULL com default (`history_synced`, `envelope_synced`, `status`, `batch_id`, `competence`, `amount_cents`): um *bulk insert* com chaves heterogêneas as zera para `null` e viola NOT NULL |
 | `agent_runs` | Uma linha por carga: `agent_slug`, `reference_key` (= `num_contrato`), `status`, `total_rows`, `total_amount`, `metadata` (`arquivo`, `statusCounts`...). Único por `(organization_id, agent_slug, reference_key)` |
@@ -429,6 +436,20 @@ simultâneos da mesma empresa podem passar do limite em poucas vidas (sem trava)
   vencidas mantêm o valor. Manuais não mudam. Relatório (alteradas, negociadas mantidas, falhas) na tela e na auditoria.
   **Testado no sandbox** (199 → 209 → 199: assinatura, cobrança de janeiro e razão acompanharam; dezembro paga intacta).
 - **Limite de vidas maior** num plano readmite as linhas "Fora do plano" das empresas do plano.
+
+*Modo suporte (subfase D, 30/11/2026):* o administrador entra no sistema de qualquer cliente quando quiser, sem pedir
+autorização, como **proprietário**, por **2 horas** (decisão do usuário). Botão "Entrar no sistema (2 h)" na ficha do cliente →
+`POST /api/admin/clients/[id]/support` (`lib/admin/support.ts`): cria/renova o vínculo em `organization_members` com
+`support_expires_at`, grava o cookie `gs_active_org` (httpOnly, 2 h) e audita (`support.enter`). Faixa amarela "Modo suporte em
+<empresa> · expira às <hora>" no topo do sistema do cliente (`app/(dashboard)/components/SupportModeBanner.tsx`) com "Sair do
+modo suporte" → `POST /api/support/exit` (apaga o vínculo, limpa o cookie, audita `support.exit`, volta à ficha). Vencido o
+prazo, o banco deixa de reconhecer o vínculo e o administrador cai no painel; basta entrar de novo. Vínculo de suporte só vale
+com MFA concluído na sessão (`aal2`). O cliente não vê o suporte na Equipe nem a faixa. **Empresa ativa:** todas as telas e
+rotas do sistema do cliente usam `resolveActiveMembership` (`lib/supabase/membership.ts`): usuário comum = o único vínculo;
+administrador = a empresa do cookie (cada navegador a sua; Euder e Italo podem atender empresas diferentes ao mesmo tempo).
+Os 7 pontos que usavam `limit(1)` foram trocados (server.ts, subscription-guard, rbac-guard, layout, auth/permissions,
+dashboard/summary, settings/team). Testes com um administrador temporário (criado e apagado), porque cadastrar um
+autenticador novo num usuário que já tem um exige sessão `aal2`.
 
 *Decisões do usuário (29/11/2026):*
 - Administradores: **o usuário (Euder) e o Italo**; aceitam um **único usuário compartilhado** (a IA recomendou dois usuários,
@@ -658,6 +679,8 @@ caracteres sem espaços e sem sequências simples.
 12. **PDF do boleto no sandbox** (`/b/pdf/...`) não respondeu em 29/11/2026 (o Pix voltou a funcionar depois que o usuário
     cadastrou um dispositivo no painel do Asaas). Opção não decidida: conferir o PDF com tempo limite antes de exibir o link.
 15. Painel: o usuário administrador compartilhado não diferencia Euder e Italo na auditoria (aceito pelo usuário).
+17. Sem empresa vinculada, as APIs do sistema do cliente respondem 500 ("Usuário sem organização vinculada"); o ideal seria
+    403 (comportamento antigo, sem impacto para clientes comuns).
 16. `next dev` às vezes mantém um módulo antigo depois de criar uma função exportada nova (erro "is not a function"): reinicie
     o servidor antes de diagnosticar.
 14. Dois uploads simultâneos da mesma empresa podem ultrapassar o limite de vidas em poucas vidas (sem trava entre eles).
@@ -677,13 +700,10 @@ caracteres sem espaços e sem sequências simples.
 
 ## 16. Próximos passos (em ordem)
 
-1. **Fase 5 D — entrar no sistema do cliente:** acesso de suporte temporário (membro provisório com papel e prazo, faixa
-   "modo suporte", escondido da Equipe, auditado). Exige organização ativa escolhida (cookie) no lugar do `limit(1)` em
-   `getActiveOrgContext`/`requireModuleAccess`/layout. **E — descontos e cortesia:** desconto por cliente (% ou R$, N ciclos ou
+1. **Fase 5 E — descontos e cortesia:** desconto por cliente (% ou R$, N ciclos ou
    sem prazo) aplicado em `contracted_price_cents` + valor da assinatura no Asaas; cortesia = ativação manual sem cobrança.
    Também: trocar o plano de um cliente (reaproveitar a Fase 4) e carga grátis extra. Migration em ensaio antes; Build Gate.
-2. **Primeiro acesso ao painel** pelo usuário: entrar com `gentesync.admin@gmail.com`, cadastrar o app autenticador; o
-   Italo cadastra o dele em "Autenticadores".
+2. **O Italo cadastra o autenticador dele** em "Autenticadores" (o usuário abre a tela com o próprio código).
 2. **Testar a carga grátis com limite** (empresa nova ou reset da empresa de teste): planilha com mais de 50 vidas.
 3. **Fase 4** (upgrade proporcional/downgrade no próximo ciclo; seção 10).
 4. Testar a readmissão "Fora do plano" disparada por pagamento real (webhook), não só por estorno.5. **Webhook duplicado do Italo** (`/api/webhook/payments/asaas`, 404): remover ou criar a rota.
@@ -726,6 +746,9 @@ Documentação do legado: `C:\git_gentesync\gentesync\CONTEXTO_PROJETO.md` (WAR 
 ---
 
 ## 19. Changelog do contexto
+
+- **2026-11-30 (modo suporte)** — Subfase D do painel: migration 008, empresa ativa única, entrar/sair do sistema do cliente
+  como proprietário por 2 horas, prazo imposto pelo banco, auditoria.
 
 - **2026-11-30 (e-mail do admin)** — O usuário administrador passou de `levisys.sistema+admin@gmail.com` para
   `gentesync.admin@gmail.com` (mesmo usuário e acesso; senha inalterada).

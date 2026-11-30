@@ -5,18 +5,19 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    29/11/2026
- * VERSÃO:  1.0.0
+ * VERSÃO:  1.1.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Cliente HTTP tipado das telas `/admin`. As rotas devolvem `{ status, data }`; em erro,
  * `{ mensagem }`. Os tipos de dados vêm dos módulos do servidor (somente tipos, sem código).
  *
  * CORRELAÇÕES ARQUITETURAIS:
- * - Consome: `/api/admin/{overview,settings,plans,clients,clients/[id],clients/[id]/sync,monitor}`
+ * - Consome: `/api/admin/{overview,settings,plans,clients,clients/[id],clients/[id]/sync,clients/[id]/support,monitor}`
  * - Consumido por: `src/app/admin/**`
  *
  * CHANGELOG:
  * - [29/11/2026] v1.0.0: Criação.
+ * - [30/11/2026] v1.1.0: `enterClientSupport` (entrar no sistema do cliente).
  * =========================================================================================
  */
 
@@ -78,5 +79,11 @@ export const fetchAdminClient = (id: string) =>
 
 export const syncAdminClient = (id: string) =>
   call<SyncResult>(`/api/admin/clients/${encodeURIComponent(id)}/sync`, { method: "POST" });
+
+export const enterClientSupport = (id: string) =>
+  call<{ expiresAt: string | null; organizationName: string }>(
+    `/api/admin/clients/${encodeURIComponent(id)}/support`,
+    { method: "POST" }
+  );
 
 export const fetchBillingMonitor = () => call<BillingMonitorData>("/api/admin/monitor");

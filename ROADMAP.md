@@ -52,7 +52,8 @@
 - [x] **Fase 2 — pagamento no site** (Pix QR Code/copia e cola, boleto linha digitável/PDF, cartão via Asaas). Pix testado no sandbox
 - [x] **Fase 3 — limite de vidas no agente Unimed** (migration 006 `plan_usage_lives`, status 9 "Fora do plano", aviso no upload, readmissão automática, carga grátis com `free_load_max_lives`)
 - [x] **Fase 5 A–C — painel `/admin`**: base com MFA, parâmetros, planos e preços, clientes, controle do Asaas, auditoria
-- [ ] **Fase 5 D–E**: entrar no cliente (acesso de suporte temporário), descontos por cliente, cortesia, troca de plano pelo admin
+- [x] **Fase 5 D**: entrar no sistema do cliente (modo suporte, proprietário por 2 horas, auditado)
+- [ ] **Fase 5 E**: descontos por cliente, cortesia, troca de plano pelo admin, carga grátis extra
 - [ ] ~~Fase 5 (escopo original)~~: administradores com MFA, parâmetros, planos e preços (valem para as assinaturas atuais no próximo ciclo), clientes, controle do Asaas, entrar no cliente (acesso de suporte temporário, com registro), descontos por cliente e cortesia
 - [ ] **Fase 4 — upgrade (diferença proporcional) e downgrade (próximo ciclo)**
 - [ ] **Pix Automático** (estudo)

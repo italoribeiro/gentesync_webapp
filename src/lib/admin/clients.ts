@@ -14,6 +14,7 @@
  * - Ficha: cadastro, usuários (com e-mail), assinatura, vidas do ciclo, cobranças, cargas,
  *   webhooks, chamadas ao Asaas e ações do painel sobre a empresa.
  * - Ação: conferir com o Asaas (sincronização forçada), auditada.
+ * Vínculos de suporte do painel (`support_expires_at`) não contam como usuários da empresa.
  * Leitura de dados pessoais (planilhas) NÃO faz parte da ficha: só contadores.
  *
  * CORRELAÇÕES ARQUITETURAIS:
@@ -92,7 +93,7 @@ export async function listClients(search: string | null): Promise<AdminClientRow
       .eq("module_slug", MODULE)
       .in("organization_id", ids),
     client.from("plans").select("id, name"),
-    client.from("organization_members").select("organization_id").in("organization_id", ids),
+    client.from("organization_members").select("organization_id").in("organization_id", ids).is("support_expires_at", null),
     client
       .from("agent_runs")
       .select("organization_id, created_at")
@@ -146,7 +147,7 @@ export async function getClientDetail(organizationId: string) {
   if (!org) throw new BillingError("Empresa não encontrada.", 404);
 
   const [members, sub, charges, runs, events, requests, actions, rm] = await Promise.all([
-    client.from("organization_members").select("user_id, role, created_at").eq("organization_id", organizationId),
+    client.from("organization_members").select("user_id, role, created_at").eq("organization_id", organizationId).is("support_expires_at", null),
     client
       .from("module_subscriptions")
       .select("status, provider, plan_id, contracted_price_cents, current_period_end, past_due_since, canceled_at, external_customer_id, external_subscription_id, free_run_id, free_load_claimed_at, free_load_completed_at, updated_at")

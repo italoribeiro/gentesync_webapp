@@ -7,39 +7,57 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    29/11/2026
- * VERSÃO:  1.0.0
+ * VERSÃO:  1.1.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Ficha da empresa: assinatura, plano e valor contratado, vidas usadas no ciclo, carga grátis,
  * cadastro, usuários, cobranças, cargas, webhooks, chamadas ao Asaas e ações do painel.
- * Ação disponível: "Conferir com o Asaas" (sincronização forçada, auditada). As ações de troca de
- * plano, desconto, cortesia e acesso de suporte entram nas próximas subfases.
+ * Ações: "Conferir com o Asaas" (sincronização forçada) e "Entrar no sistema" (modo suporte como
+ * proprietário por 2 horas), ambas auditadas. Troca de plano, desconto e cortesia: próximas subfases.
  *
  * CORRELAÇÕES ARQUITETURAIS:
  * - Depende de: `services/admin.service.ts`, `components/ClientSections.tsx`
  *
  * CHANGELOG:
  * - [29/11/2026] v1.0.0: Criação.
+ * - [30/11/2026] v1.1.0: Botão "Entrar no sistema (2 h)".
  * =========================================================================================
  */
 
 import Link from "next/link";
 import { use, useState } from "react";
-import { ArrowLeft, RefreshCw } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { ArrowLeft, LogIn, RefreshCw } from "lucide-react";
 import { AlertBanner } from "@/components/alert-banner";
 import { KpiCard } from "@/components/kpi-card";
 import { PageHeader } from "@/components/page-header";
 import { formatCnpj, formatDate, freeLoadPresentation, subscriptionPresentation } from "@/modules/admin/admin-labels";
-import { fetchAdminClient, syncAdminClient } from "@/services/admin.service";
+import { enterClientSupport, fetchAdminClient, syncAdminClient } from "@/services/admin.service";
 import { formatCurrencyFromCents } from "@/services/dashboard.service";
 import { useAdminData } from "../../use-admin-data";
 import { ClientSections } from "../components/ClientSections";
 
 export default function AdminClientDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
+  const router = useRouter();
   const { data, error, loading, reload } = useAdminData(() => fetchAdminClient(id), id);
   const [syncing, setSyncing] = useState(false);
+  const [entering, setEntering] = useState(false);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
+
+  async function handleEnter() {
+    setEntering(true);
+    setNotice(null);
+    try {
+      await enterClientSupport(id);
+      // O sistema do cliente lê o cookie da empresa ativa no servidor; `refresh` descarta o cache.
+      router.push("/dashboard");
+      router.refresh();
+    } catch (err) {
+      setNotice({ ok: false, text: err instanceof Error ? err.message : "Falha ao entrar no sistema do cliente." });
+      setEntering(false);
+    }
+  }
 
   async function handleSync() {
     setSyncing(true);
@@ -78,17 +96,29 @@ export default function AdminClientDetailPage({ params }: { params: Promise<{ id
             title={data.organization.name as string}
             description={`CNPJ ${formatCnpj(data.organization.cnpj as string | null)} · cliente desde ${formatDate(data.organization.created_at as string)}`}
             actions={
-              subscription?.external_subscription_id ? (
+              <div className="flex flex-wrap gap-2">
+                {subscription?.external_subscription_id && (
+                  <button
+                    type="button"
+                    onClick={handleSync}
+                    disabled={syncing}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-60 text-slate-800 text-sm font-semibold"
+                  >
+                    <RefreshCw className={`h-4 w-4 ${syncing ? "animate-spin" : ""}`} />
+                    Conferir com o Asaas
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={handleSync}
-                  disabled={syncing}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-sm font-semibold"
+                  onClick={handleEnter}
+                  disabled={entering}
+                  title="Entra como proprietário por 2 horas. Fica registrado na auditoria."
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-600 disabled:opacity-60 text-amber-950 text-sm font-semibold"
                 >
-                  <RefreshCw className={`h-4 w-4 ${syncing ? "animate-spin" : ""}`} />
-                  Conferir com o Asaas
+                  <LogIn className="h-4 w-4" />
+                  {entering ? "Entrando..." : "Entrar no sistema (2 h)"}
                 </button>
-              ) : undefined
+              </div>
             }
           />
 
