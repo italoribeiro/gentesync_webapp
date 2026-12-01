@@ -5,7 +5,7 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    28/11/2026
- * VERSÃO:  1.0.1
+ * VERSÃO:  1.1.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Decide, por organização e por módulo, o que o usuário pode fazer, a partir de um retrato
@@ -32,6 +32,7 @@
  * CHANGELOG:
  * - [28/11/2026] v1.0.0: Criação da regra de acesso por módulo com carga grátis.
  * - [28/11/2026] v1.0.1: `now` e `graceDays` obrigatórios (evita `new Date()` implícito no render).
+ * - [30/11/2026] v1.1.0: Cortesia (`courtesyUntil`) libera o módulo enquanto durar.
  * =========================================================================================
  */
 
@@ -62,6 +63,8 @@ export interface ModuleSubscriptionSnapshot {
   currentPeriodEnd: string | null;
   freeRunId: string | null;
   freeLoadCompletedAt: string | null;
+  /** Cortesia (acesso sem cobrança) até este instante, exclusivo. Opcional: ausente = sem cortesia. */
+  courtesyUntil?: string | null;
 }
 
 export type ModuleAccessState =
@@ -99,6 +102,11 @@ export function evaluateModuleAccess(
   now: Date
 ): ModuleAccess {
   const freeRunId = subscription?.freeRunId ?? null;
+
+  // Cortesia concedida pelo painel: liberado enquanto durar, qualquer que seja a situação da cobrança.
+  if (subscription?.courtesyUntil && new Date(subscription.courtesyUntil).getTime() > now.getTime()) {
+    return { state: "subscribed", freeRunId, isLocked: false };
+  }
 
   if (subscription?.status === "active") {
     return { state: "subscribed", freeRunId, isLocked: false };

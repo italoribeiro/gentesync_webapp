@@ -5,7 +5,7 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    28/11/2026
- * VERSÃO:  1.0.0
+ * VERSÃO:  1.1.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Processa um evento do Asaas depois de autenticado pela rota:
@@ -25,9 +25,11 @@
  *
  * CHANGELOG:
  * - [28/11/2026] v1.0.0: Criação do processamento de webhooks do Asaas.
+ * - [30/11/2026] v1.1.0: Cobrança nova (`PAYMENT_CREATED`) passa por `syncSubscriptionPricingSafely` (desconto/cortesia).
  * =========================================================================================
  */
 
+import { syncSubscriptionPricingSafely } from "@/lib/billing/pricing-sync";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
   applyPaymentToLedger,
@@ -126,6 +128,11 @@ export async function processAsaasWebhook(payload: unknown): Promise<WebhookResu
 
   try {
     await applyEvent(admin, row, body);
+
+    // Cobrança nova gerada pelo Asaas: confere valor de desconto/cortesia (nunca derruba o evento).
+    if (body.event === "PAYMENT_CREATED") {
+      await syncSubscriptionPricingSafely(row.organization_id, row.module_slug);
+    }
 
     await admin
       .from("billing_events")

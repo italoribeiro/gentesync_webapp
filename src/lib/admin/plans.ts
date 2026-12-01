@@ -5,17 +5,16 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    29/11/2026
- * VERSÃO:  1.0.0
+ * VERSÃO:  1.1.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Lista e altera os planos do módulo (nome, preço, limite de vidas, checkout, ativo). Tudo é
  * auditado. Efeitos colaterais:
  * - PREÇO: vale para as assinaturas novas e para as atuais a partir do próximo ciclo
- *   (`modules/admin/price-change.ts`). Para cada assinatura no Asaas que segue o preço de tabela:
- *   muda o valor da assinatura (próximas cobranças), muda as cobranças já geradas do próximo
- *   ciclo e o valor esperado delas no razão, e grava o novo `contracted_price_cents`. Assinaturas
- *   com valor negociado não mudam. Falha em uma assinatura não interrompe as outras; o
- *   relatório volta para a tela e vai para a auditoria.
+ *   (`lib/billing/pricing-sync.ts`): para cada assinatura do plano, o novo preço com o desconto
+ *   da empresa (em % acompanha o preço; em R$ é fixo) vai para a assinatura no Asaas, para as
+ *   cobranças já geradas do próximo ciclo e para o razão. Falha em uma assinatura não interrompe
+ *   as outras; o relatório volta para a tela e vai para a auditoria.
  * - LIMITE DE VIDAS maior: readmite linhas "Fora do plano" das empresas do plano.
  *
  * CORRELAÇÕES ARQUITETURAIS:
@@ -25,6 +24,7 @@
  *
  * CHANGELOG:
  * - [29/11/2026] v1.0.0: Criação.
+ * - [30/11/2026] v1.1.0: Propagação pelo `syncSubscriptionPricing` (inclui desconto por empresa).
  * =========================================================================================
  */
 
@@ -32,15 +32,9 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { recordAdminAction } from "@/lib/admin/audit";
 import type { PlatformAdminContext } from "@/lib/admin/guard";
 import { BillingError } from "@/lib/billing/errors";
-import { ASAAS_PROVIDER, type AsaasCallContext } from "@/lib/billing/asaas/client";
-import {
-  listAsaasSubscriptionPayments,
-  updateAsaasPaymentValue,
-  updateAsaasSubscriptionValue,
-} from "@/lib/billing/asaas/subscriptions";
+import { ASAAS_PROVIDER } from "@/lib/billing/asaas/client";
+import { syncSubscriptionPricing } from "@/lib/billing/pricing-sync";
 import { releaseOutOfPlanRowsSafely } from "@/lib/plan-usage";
-import { centsToReais } from "@/modules/billing/asaas-mapping";
-import { chargesForNextCycle, followsListPrice } from "@/modules/admin/price-change";
 import { MODULE_SLUGS } from "@/modules/billing/module-access";
 
 const LIVE_STATUSES = ["active", "past_due", "pending"];
@@ -68,9 +62,10 @@ export interface PlanPatch {
 }
 
 export interface PriceChangeReport {
+  /** Assinaturas no Asaas com o novo preço (com o desconto de cada uma) a partir do próximo ciclo. */
   updatedSubscriptions: number;
-  /** Assinaturas com valor negociado (não mudaram). */
-  keptNegotiated: number;
+  /** Ativações manuais (sem cobrança): só o valor contratado foi atualizado. */
+  manualSubscriptions: number;
   /** Cobranças já geradas do próximo ciclo que receberam o novo valor. */
   updatedCharges: number;
   failures: { organizationId: string; message: string }[];
@@ -112,77 +107,31 @@ export async function listPlansForAdmin(): Promise<AdminPlanView[]> {
 }
 
 /**
- * Leva o novo preço às assinaturas atuais do plano (a partir do próximo ciclo).
+ * Leva o novo preço às assinaturas atuais do plano (a partir do próximo ciclo), aplicando também
+ * o desconto de cada empresa (`lib/billing/pricing-sync.ts`).
  */
-async function propagatePrice(
-  admin: PlatformAdminContext,
-  planId: string,
-  oldCents: number,
-  newCents: number
-): Promise<PriceChangeReport> {
+async function propagatePrice(admin: PlatformAdminContext, planId: string): Promise<PriceChangeReport> {
   const client = createAdminClient();
-  const report: PriceChangeReport = {
-    updatedSubscriptions: 0,
-    keptNegotiated: 0,
-    updatedCharges: 0,
-    failures: [],
-  };
+  const report: PriceChangeReport = { updatedSubscriptions: 0, manualSubscriptions: 0, updatedCharges: 0, failures: [] };
 
   const { data: subs, error } = await client
     .from("module_subscriptions")
-    .select("id, organization_id, module_slug, provider, external_subscription_id, contracted_price_cents")
+    .select("organization_id, module_slug, provider")
     .eq("plan_id", planId)
     .in("status", LIVE_STATUSES);
 
   if (error) throw error;
 
   for (const sub of subs ?? []) {
-    const contracted = (sub.contracted_price_cents as number | null) ?? null;
-
-    if (!followsListPrice(contracted, oldCents)) {
-      report.keptNegotiated += 1;
-      continue;
-    }
-
     try {
-      if (sub.provider === ASAAS_PROVIDER && sub.external_subscription_id) {
-        const callCtx: AsaasCallContext = {
-          organizationId: sub.organization_id as string,
-          moduleSlug: sub.module_slug as string,
-          requestedBy: admin.userId,
-        };
-        const subscriptionId = sub.external_subscription_id as string;
-
-        await updateAsaasSubscriptionValue(callCtx, subscriptionId, centsToReais(newCents));
-
-        const listed = await listAsaasSubscriptionPayments(callCtx, subscriptionId);
-        for (const chargeId of chargesForNextCycle(listed.data.data ?? [])) {
-          await updateAsaasPaymentValue(callCtx, chargeId, centsToReais(newCents));
-          const { error: ledgerError } = await client
-            .from("billing_expected_charges")
-            .update({
-              expected_amount_cents: newCents,
-              notes: `PRECO_ALTERADO: ${oldCents} -> ${newCents} centavos pelo painel.`,
-            })
-            .eq("provider", ASAAS_PROVIDER)
-            .eq("external_charge_id", chargeId)
-            .in("status", ["expected"]);
-          if (ledgerError) throw ledgerError;
-          report.updatedCharges += 1;
-        }
-      } else if (sub.provider !== null && sub.provider !== ASAAS_PROVIDER) {
-        // Ativação manual/cortesia: não há cobrança; o valor contratado não muda.
-        report.keptNegotiated += 1;
-        continue;
-      }
-
-      const { error: subError } = await client
-        .from("module_subscriptions")
-        .update({ contracted_price_cents: newCents })
-        .eq("id", sub.id);
-      if (subError) throw subError;
-
-      report.updatedSubscriptions += 1;
+      const result = await syncSubscriptionPricing(
+        sub.organization_id as string,
+        sub.module_slug as string,
+        admin.userId
+      );
+      if (sub.provider === ASAAS_PROVIDER) report.updatedSubscriptions += 1;
+      else report.manualSubscriptions += 1;
+      report.updatedCharges += result.updatedCharges;
     } catch (failure) {
       report.failures.push({
         organizationId: sub.organization_id as string,
@@ -193,7 +142,6 @@ async function propagatePrice(
 
   return report;
 }
-
 /**
  * Altera um plano e aplica os efeitos (preço e limite de vidas). Auditado.
  *
@@ -233,7 +181,7 @@ export async function updatePlanAsAdmin(
   const oldCents = current.price_cents as number;
   const priceReport =
     patch.priceCents !== undefined && patch.priceCents !== oldCents
-      ? await propagatePrice(admin, current.id as string, oldCents, patch.priceCents)
+      ? await propagatePrice(admin, current.id as string)
       : null;
 
   const oldLives = (current.max_lives as number | null) ?? null;

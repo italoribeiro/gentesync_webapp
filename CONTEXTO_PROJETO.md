@@ -14,10 +14,10 @@
 > como público: nunca escreva
 > pessoais ou dados reais de clientes.
 
-**Última atualização do contexto:** 30/11/2026. Fases 1, 2 e 3 concluídas; **painel de administração (Fase 5) com as
-subfases A a D prontas** (base com MFA, parâmetros, planos e preços, clientes, controle do Asaas, entrar no sistema do
-cliente). **Próximo trabalho: subfase E (descontos, cortesia, troca de plano pelo admin, carga grátis extra)**, depois a
-Fase 4. Veja "Onde o trabalho parou" (seção 2).
+**Última atualização do contexto:** 01/12/2026. Fases 1, 2 e 3 concluídas; **painel de administração (Fase 5) completo
+(A a E)**: base com MFA, parâmetros, planos e preços, clientes, controle do Asaas, modo suporte, desconto, cortesia e carga
+grátis extra. **Próximo trabalho: Fase 4** (upgrade/downgrade pelo cliente + troca de plano pelo admin). Veja "Onde o
+trabalho parou" (seção 2).
 
 ---
 
@@ -97,18 +97,21 @@ TypeScript (seção 18).
 | **Fase 3** — limite de vidas no agente Unimed (migration 006, status 9 "Fora do plano", aviso no upload, readmissão automática, carga grátis com `free_load_max_lives`) | ✅ Pronto, testado com sessão real (upload acima do limite, vida repetida, estorno e readmissão) |
 | **Fase 5 A–C** — painel `/admin`: administradores com MFA, parâmetros, planos e preços (propagação ao próximo ciclo), clientes, controle do Asaas, auditoria imutável | ✅ Pronto, testado com MFA real (TOTP calculado no teste) e sessão real |
 | **Fase 5 D** — entrar no sistema do cliente (modo suporte, proprietário por 2 h, prazo imposto pelo banco) | ✅ Pronto, 22 verificações ponta a ponta |
-| **Fase 5 E** — descontos, cortesia, troca de plano pelo admin, carga grátis extra | ❌ **Próximo trabalho** |
-| **Fase 4** — upgrade imediato com diferença proporcional, downgrade no próximo ciclo | ❌ Depois da Fase 5 |
+| **Fase 5 E** — desconto, cortesia, carga grátis extra (migration 009, preço efetivo por vencimento) | ✅ Pronto, testado no sandbox (valores conferidos no Asaas) |
+| **Fase 4** — upgrade/downgrade pelo cliente + troca de plano pelo admin | ❌ **Próximo trabalho** |
 | Teste de pagamento ponta a ponta | ✅ 29/11/2026: Pix pago no painel do sandbox; webhook `PAYMENT_RECEIVED` processado, cobrança `confirmed`, assinatura `active` e módulo liberado sozinho |
 | Preços reais, tela de administrador de billing, estorno/chargeback, Asaas produção, NFS-e, Pix Automático | ❌ Backlog |
 
 ### Onde o trabalho parou
-Em 30/11/2026 ficaram prontas as subfases A a D do painel de administração (seção 10, "Fase 5"). A D (modo suporte) entrou
-com a migration 008 e a resolução única da empresa ativa (`lib/supabase/membership.ts`). Tudo validado com `tsc`, `eslint`,
-`next build` e testes ponta a ponta com MFA real. O usuário administrador compartilhado é `gentesync.admin@gmail.com`
-(senha com o usuário; o usuário já cadastrou o autenticador dele; o Italo cadastra o dele em "Autenticadores"). **Próximo
-passo:** subfase E (descontos, cortesia, troca de plano pelo admin, carga grátis extra); depois a Fase 4. Pendências
-paralelas: webhook duplicado do Italo; preços reais; testar carga grátis com limite.
+Em 01/12/2026 o painel de administração ficou completo com a subfase E (desconto, cortesia, carga grátis extra), sobre uma
+regra central de preço por data de vencimento (`modules/billing/pricing.ts` + `lib/billing/pricing-sync.ts`). Validado com
+`tsc`, `eslint`, `next build` e um teste ponta a ponta no sandbox (desconto 20% e R$ 30, encerramento, cortesia, renovação,
+fim antecipado, carga extra), com os valores conferidos direto no Asaas. **Próximo passo: Fase 4** (upgrade imediato com
+diferença proporcional, downgrade no próximo ciclo; o painel reaproveita para a troca de plano pelo admin). **Conferir:** depois
+do teste, a assinatura da empresa de teste ficou ACTIVE com próximo vencimento 01/01/2027, mas o Asaas ainda não tinha
+regerado a cobrança de janeiro (a original foi removida pela cortesia de teste). Ver no dia seguinte se apareceu; se não,
+investigar quando o Asaas gera a próxima cobrança após mudar `nextDueDate`. A empresa de teste também ficou com
+`free_load_round = 1` e `free_load_max_lives = 80` (sem efeito enquanto a assinatura estiver ativa).
 ---
 
 ## 3. Ambientes e acessos (sem segredos)
@@ -182,7 +185,7 @@ src/
 ├── app/admin/                        # Painel da plataforma: mfa/ (2ª etapa) e (painel)/ (layout com guarda + telas)
 ├── app/api/admin/                    # APIs do painel (overview, settings, plans, clients, clients/[id], sync, support, monitor, security-log)
 ├── app/api/support/exit/             # Sair do modo suporte (chamado pela faixa no sistema do cliente)
-├── lib/admin/                        # guard, route, audit, settings, plans, clients, monitor, overview, support
+├── lib/admin/                        # guard, route, audit, settings, plans, clients, monitor, overview, support, commercial
 ├── modules/admin/                    # settings-registry, price-change, overview, admin-labels (puros)
 ├── lib/
 │   ├── supabase/{client,server,admin}.ts   # server.ts: createClient (com io()) e getActiveOrgContext
@@ -204,7 +207,7 @@ src/
 scripts/register-asaas-webhook.mjs    # Provisionamento do webhook (idempotente; --apply)
 scripts/grant-platform-admin.mjs      # Concede/retira acesso ao /admin (ensaio por padrão; --create, --revoke, --apply)
 scripts/apply-migration.mjs           # Aplica migration pela Management API: ensaio por padrão, --apply para gravar
-supabase/migrations/001..008_*.sql    # Ver seção 6
+supabase/migrations/001..009_*.sql    # Ver seção 6
 vercel.json                           # Cron diário
 ```
 
@@ -219,6 +222,10 @@ vercel.json                           # Cron diário
   `trial_ends_at`, `create_tenant_for_user`) está dentro da 001.
 - `003_security_hardening.sql`: remove `authenticated_insert_organizations` e `authenticated_insert_own_membership`.
 - `004_billing_foundation.sql`: tabelas de billing, triggers de imutabilidade, RLS e `claim_free_load`.
+- `009_commercial_actions.sql` (**aplicada em 30/11/2026**): `subscription_discounts` (desconto por empresa/módulo: `kind`
+  percent|fixed, `percent_off`/`amount_off_cents`, janela de vencimentos `[starts_on, ends_on)`, `apply_to_open_invoice`,
+  motivo, quem criou/encerrou; só `service_role`); `module_subscriptions.courtesy_until`, `courtesy_plan_id`,
+  `free_load_round`, `free_load_max_lives`.
 - `008_support_access.sql` (**aplicada em 30/11/2026**): `organization_members.support_expires_at` (vínculo de suporte do
   painel); a política `select_own_membership` (para `authenticated`) e `user_organization_ids()` ignoram vínculo de suporte
   vencido — como as demais políticas consultam `organization_members` por subconsulta, o prazo vale para todas as tabelas;
@@ -252,6 +259,7 @@ vercel.json                           # Cron diário
 | `billing_settings` | Chave/valor editável pelo painel (catálogo `modules/admin/settings-registry.ts`): `grace_days_past_due = 5`, `free_load_max_lives = 50`, `first_due_days = 3` |
 | `platform_admins` | Administradores do painel `/admin` (`user_id`, `label`). Só `service_role`. Gerenciar com `scripts/grant-platform-admin.mjs` |
 | `platform_audit_logs` | Toda alteração feita pelo painel: `admin_user_id`, `action`, `target_type/id`, `organization_id`, `before_data`, `after_data`, `reason`. **UPDATE/DELETE bloqueados por trigger.** Contém linhas dos testes automáticos de 30/11/2026 (`setting.update` first_due_days 4↔3, `plan.update` copart_51_200 199↔209, `client.sync`, `mfa.*`) |
+| `subscription_discounts` | Descontos por empresa (histórico completo; encerrar = antecipar `ends_on`). Só `service_role` |
 | `plan_usage_lives` | Vidas admitidas no plano: `(organization_id, module_slug, cycle_key, life_key, reference_key)` único. Vidas usadas no ciclo = `count(distinct life_key)`. Só `service_role` |
 | `billing_events` | Webhooks recebidos; único `(provider, external_event_id)` (idempotência); `processed_at`, `processing_error` |
 | `billing_provider_requests` | **Auditoria imutável** de tudo que enviamos ao provedor (request antes do envio; resposta preenchida uma única vez; DELETE bloqueado por trigger) |
@@ -450,6 +458,29 @@ administrador = a empresa do cookie (cada navegador a sua; Euder e Italo podem a
 Os 7 pontos que usavam `limit(1)` foram trocados (server.ts, subscription-guard, rbac-guard, layout, auth/permissions,
 dashboard/summary, settings/team). Testes com um administrador temporário (criado e apagado), porque cadastrar um
 autenticador novo num usuário que já tem um exige sessão `aal2`.
+
+*Ações comerciais (subfase E, 30/11/2026; "o administrador decide tudo"):*
+- **Preço efetivo** (`modules/billing/pricing.ts`, puro): preço de uma cobrança pela DATA DE VENCIMENTO = preço do plano com o
+  desconto que vale naquela data. Desconto em % acompanha o preço do plano; em R$ é fixo. Mínimo do Asaas: **R$ 5,00** (desconto
+  que passa disso é recusado; para não cobrar, cortesia).
+- **Aplicação** (`lib/billing/pricing-sync.ts`, `syncSubscriptionPricing`, idempotente): cortesia → remove cobranças em aberto
+  com vencimento antes do fim (DELETE com 3 tentativas, porque o sandbox responde 500 às vezes) e adia `nextDueDate` da
+  assinatura para o fim; cobranças do próximo ciclo (e as em aberto, se pedido) recebem o valor pela data de vencimento
+  (razão: `PRECO_AJUSTADO`); valor da assinatura = preço no próximo vencimento; grava `contracted_price_cents`. Chamada em:
+  criar/encerrar desconto ou cortesia, mudança de preço de plano (substituiu a propagação antiga), checkout, webhook
+  `PAYMENT_CREATED` (só se houver desconto/cortesia) e rotina diária (`syncAllPricingRules`). O valor esperado de cobrança
+  nova no razão passou a ser o preço efetivo no vencimento.
+- **Desconto** (`lib/admin/commercial.ts`): % ou R$, N meses ou sem prazo; o admin escolhe **a partir do próximo ciclo**
+  (padrão; início = vencimento da 1ª cobrança do próximo ciclo ou `nextDueDate`) ou **já na fatura em aberto** (início =
+  vencimento da cobrança em aberto mais antiga). Novo desconto encerra o anterior na data de início. Encerrar = fim hoje.
+- **Cortesia**: até uma data (renovável), com o plano que define o limite de vidas (contagem mensal `M:aaaa-mm`). Libera o
+  módulo (`evaluateModuleAccess` com `courtesyUntil`). Com assinatura no Asaas: cobrança suspensa (ver acima). Encerrar antes:
+  próximo vencimento = o que vier depois entre hoje + `first_due_days` e o fim do período já pago. O cliente vê o aviso em
+  `/billing` e não vê o painel de pagamento.
+- **Carga grátis extra**: zera a reserva da carga grátis, nova rodada de contagem (`FREE:<n>`) e limite escolhido (padrão = o
+  parâmetro geral). Só tem efeito sem assinatura em vigor nem cortesia.
+- **Tela:** `admin/(painel)/clients/components/ClientCommercialPanel.tsx` na ficha do cliente. O cliente vê desconto e cortesia
+  em `/billing` (`courtesyNotice`, `discountNotice`).
 
 *Decisões do usuário (29/11/2026):*
 - Administradores: **o usuário (Euder) e o Italo**; aceitam um **único usuário compartilhado** (a IA recomendou dois usuários,
@@ -700,7 +731,7 @@ caracteres sem espaços e sem sequências simples.
 
 ## 16. Próximos passos (em ordem)
 
-1. **Fase 5 E — descontos e cortesia:** desconto por cliente (% ou R$, N ciclos ou
+1. **Fase 4 + troca de plano pelo admin** (ver "Fase 4" acima). Itens antigos da subfase E (já feitos): desconto por cliente (% ou R$, N ciclos ou
    sem prazo) aplicado em `contracted_price_cents` + valor da assinatura no Asaas; cortesia = ativação manual sem cobrança.
    Também: trocar o plano de um cliente (reaproveitar a Fase 4) e carga grátis extra. Migration em ensaio antes; Build Gate.
 2. **O Italo cadastra o autenticador dele** em "Autenticadores" (o usuário abre a tela com o próprio código).
@@ -746,6 +777,9 @@ Documentação do legado: `C:\git_gentesync\gentesync\CONTEXTO_PROJETO.md` (WAR 
 ---
 
 ## 19. Changelog do contexto
+
+- **2026-12-01 (ações comerciais)** — Subfase E do painel: migration 009, preço efetivo por vencimento, desconto (próximo
+  ciclo ou fatura em aberto), cortesia com suspensão da cobrança no Asaas, carga grátis extra; avisos ao cliente.
 
 - **2026-11-30 (modo suporte)** — Subfase D do painel: migration 008, empresa ativa única, entrar/sair do sistema do cliente
   como proprietário por 2 horas, prazo imposto pelo banco, auditoria.

@@ -5,13 +5,12 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    29/11/2026
- * VERSÃO:  1.0.0
+ * VERSÃO:  1.1.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Novo preço de plano vale para as assinaturas novas e para as atuais A PARTIR DO PRÓXIMO CICLO
  * (decisão do usuário, 29/11/2026):
- * - Só muda assinaturas que pagam o preço de tabela (valor contratado igual ao preço antigo ou
- *   vazio). Assinaturas com valor negociado (desconto, cortesia) ficam como estão.
+ * - O preço efetivo de cada empresa (com desconto) é calculado em `modules/billing/pricing.ts`.
  * - Cobranças já geradas pelo provedor: muda apenas as PENDENTES com vencimento DEPOIS do último
  *   pagamento confirmado (são do próximo ciclo). A cobrança do ciclo atual, vencida ou ainda em
  *   aberto sem nenhum pagamento anterior (primeira fatura), mantém o valor que o cliente já viu.
@@ -22,6 +21,7 @@
  *
  * CHANGELOG:
  * - [29/11/2026] v1.0.0: Criação.
+ * - [30/11/2026] v1.1.0: Removido `followsListPrice` (o desconto agora é regra explícita).
  * =========================================================================================
  */
 
@@ -33,16 +33,6 @@ export interface ProviderChargeLike {
 }
 
 const CONFIRMED = new Set(["RECEIVED", "CONFIRMED", "RECEIVED_IN_CASH"]);
-
-/**
- * A assinatura segue o preço de tabela (deve receber o novo preço)?
- *
- * @param contractedCents Valor contratado da assinatura (nulo em assinaturas antigas)
- * @param oldPlanCents Preço do plano antes da mudança
- */
-export function followsListPrice(contractedCents: number | null, oldPlanCents: number): boolean {
-  return contractedCents === null || contractedCents === oldPlanCents;
-}
 
 /**
  * Ids das cobranças já geradas que pertencem ao próximo ciclo e devem receber o novo valor.

@@ -82,7 +82,7 @@ export function PlanEditor({ plan, saving, onSave }: PlanEditorProps) {
       const ok = window.confirm(
         `Mudar o preço de ${formatCurrencyFromCents(plan.priceCents)} para ${formatCurrencyFromCents(cents)}?\n\n` +
           `Vale para novas assinaturas e para as ${plan.liveSubscriptions} assinatura(s) atual(is) deste plano ` +
-          "a partir do próximo ciclo. Assinaturas com valor negociado não mudam."
+          "a partir do próximo ciclo. Desconto em % acompanha o novo preço; desconto em R$ continua o mesmo valor."
       );
       if (!ok) return;
     }

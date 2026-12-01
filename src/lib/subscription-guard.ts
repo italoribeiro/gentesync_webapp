@@ -83,7 +83,7 @@ export async function loadModuleAccess(
     admin
       .from("module_subscriptions")
       .select(
-        "status, past_due_since, current_period_end, free_run_id, free_load_completed_at"
+        "status, past_due_since, current_period_end, free_run_id, free_load_completed_at, courtesy_until"
       )
       .eq("organization_id", organizationId)
       .eq("module_slug", moduleSlug)
@@ -105,6 +105,7 @@ export async function loadModuleAccess(
         currentPeriodEnd: row.current_period_end,
         freeRunId: row.free_run_id,
         freeLoadCompletedAt: row.free_load_completed_at,
+        courtesyUntil: row.courtesy_until,
       }
     : null;
 

@@ -45,7 +45,7 @@ export default function AdminPlansPage() {
         parts.push(
           `${priceReport.updatedSubscriptions} assinatura(s) com o novo preço a partir do próximo ciclo`,
           `${priceReport.updatedCharges} cobrança(s) já gerada(s) do próximo ciclo ajustada(s)`,
-          `${priceReport.keptNegotiated} com valor negociado mantida(s)`
+          `${priceReport.manualSubscriptions} manual(is) sem cobrança`
         );
         if (priceReport.failures.length > 0) {
           parts.push(`${priceReport.failures.length} falha(s): ${priceReport.failures.map((f) => f.message).join("; ")}`);

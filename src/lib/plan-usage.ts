@@ -5,7 +5,7 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    29/11/2026
- * VERSÃO:  1.0.0
+ * VERSÃO:  1.1.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Aplica o limite de vidas do plano (`plans.max_lives`) ao agente Unimed:
@@ -30,6 +30,8 @@
  *
  * CHANGELOG:
  * - [29/11/2026] v1.0.0: Criação.
+ * - [30/11/2026] v1.1.0: Cortesia (plano da cortesia, ciclo mensal) e carga grátis extra (rodada e
+ *   limite próprios).
  * =========================================================================================
  */
 
@@ -71,29 +73,44 @@ export async function resolveLivesPolicy(
   await io();
   const now = new Date();
 
-  if (access.state === "free_available" || access.state === "free_in_progress") {
-    const limit = await readPlatformSetting("free_load_max_lives");
-    return { limit, cycleKey: cycleKeyFor(true, null, now), source: "free" };
-  }
-
-  if (access.state !== "subscribed" && access.state !== "past_due_grace") return null;
-
   const { data: subscription, error } = await admin
     .from("module_subscriptions")
-    .select("plan_id, current_period_end")
+    .select("plan_id, current_period_end, courtesy_until, courtesy_plan_id, free_load_round, free_load_max_lives")
     .eq("organization_id", organizationId)
     .eq("module_slug", moduleSlug)
     .maybeSingle();
 
   if (error) throw error;
 
-  const cycleKey = cycleKeyFor(false, subscription?.current_period_end ?? null, now);
-  if (!subscription?.plan_id) return { limit: null, cycleKey, source: "unlimited" };
+  if (access.state === "free_available" || access.state === "free_in_progress") {
+    // Carga grátis (ou extra concedida pelo painel, com rodada e limite próprios).
+    const round = (subscription?.free_load_round as number | undefined) ?? 0;
+    const limit =
+      (subscription?.free_load_max_lives as number | null | undefined) ??
+      (await readPlatformSetting("free_load_max_lives"));
+    const base = cycleKeyFor(true, null, now);
+    return { limit, cycleKey: round > 0 ? `${base}:${round}` : base, source: "free" };
+  }
+
+  if (access.state !== "subscribed" && access.state !== "past_due_grace") return null;
+
+  // Cortesia em vigor: limite do plano da cortesia, contagem por mês.
+  const inCourtesy =
+    Boolean(subscription?.courtesy_until) &&
+    new Date(subscription?.courtesy_until as string).getTime() > now.getTime();
+  const planId = inCourtesy
+    ? ((subscription?.courtesy_plan_id as string | null) ?? (subscription?.plan_id as string | null))
+    : ((subscription?.plan_id as string | null) ?? null);
+  const cycleKey = inCourtesy
+    ? cycleKeyFor(false, null, now)
+    : cycleKeyFor(false, (subscription?.current_period_end as string | null) ?? null, now);
+
+  if (!planId) return { limit: null, cycleKey, source: "unlimited" };
 
   const { data: plan, error: planError } = await admin
     .from("plans")
     .select("max_lives")
-    .eq("id", subscription.plan_id)
+    .eq("id", planId)
     .maybeSingle();
 
   if (planError) throw planError;
@@ -101,7 +118,6 @@ export async function resolveLivesPolicy(
   const limit = (plan?.max_lives as number | null | undefined) ?? null;
   return { limit, cycleKey, source: limit === null ? "unlimited" : "plan" };
 }
-
 /**
  * Vidas já contadas no ciclo (paginado: o PostgREST devolve no máximo 1.000 linhas por vez).
  */

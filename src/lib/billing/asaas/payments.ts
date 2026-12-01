@@ -5,7 +5,7 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    29/11/2026
- * VERSÃO:  1.0.0
+ * VERSÃO:  1.1.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Busca, para uma cobrança já existente, o QR Code Pix (imagem base64 + "copia e cola") e a linha
@@ -19,10 +19,11 @@
  *
  * CHANGELOG:
  * - [29/11/2026] v1.0.0: Criação (pixQrCode e identificationField).
+ * - [30/11/2026] v1.1.0: `deleteAsaasPayment` com novas tentativas (cortesia).
  * =========================================================================================
  */
 
-import { asaasRequest, type AsaasCallContext } from "./client";
+import { AsaasError, asaasRequest, type AsaasCallContext } from "./client";
 
 export interface AsaasPixQrCode {
   /** Imagem PNG do QR Code em base64 (sem o prefixo `data:`). */
@@ -64,4 +65,30 @@ export async function getAsaasIdentificationField(ctx: AsaasCallContext, payment
     method: "GET",
     path: `/payments/${encodeURIComponent(paymentId)}/identificationField`,
   });
+}
+
+/**
+ * Remove uma cobrança ainda não paga. O sandbox do Asaas às vezes responde 500 na primeira
+ * tentativa e aceita na seguinte: até 3 tentativas. 404 ou "já removida" contam como sucesso.
+ */
+export async function deleteAsaasPayment(ctx: AsaasCallContext, paymentId: string): Promise<void> {
+  let lastError: unknown = null;
+
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    try {
+      await asaasRequest<{ deleted?: boolean }>(ctx, {
+        operation: "payment.delete",
+        method: "DELETE",
+        path: `/payments/${encodeURIComponent(paymentId)}`,
+      });
+      return;
+    } catch (error) {
+      if (error instanceof AsaasError && error.status === 404) return;
+      lastError = error;
+      if (!(error instanceof AsaasError) || (error.status !== null && error.status < 500)) break;
+      await new Promise((resolve) => setTimeout(resolve, 1500 * attempt));
+    }
+  }
+
+  throw lastError;
 }

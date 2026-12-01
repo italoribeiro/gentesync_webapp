@@ -5,7 +5,7 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    28/11/2026
- * VERSÃO:  2.1.0
+ * VERSÃO:  2.2.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Inicia (ou retoma) a assinatura de um módulo para a organização:
@@ -31,6 +31,7 @@
  *   já paga. `BillingError` movido para `errors.ts`.
  * - [29/11/2026] v2.1.0: Prazo do 1º vencimento vem de `billing_settings.first_due_days`; grava o
  *   valor contratado (`contracted_price_cents`).
+ * - [30/11/2026] v2.2.0: Valor com o desconto da empresa (`modules/billing/pricing.ts`).
  * =========================================================================================
  */
 
@@ -62,6 +63,8 @@ import {
 import { chargeStatusFromAsaas } from "@/modules/billing/billing-state";
 import { syncModuleSubscription } from "@/lib/billing/sync";
 import { readPlatformSetting } from "@/lib/billing/settings";
+import { loadDiscountRules, syncSubscriptionPricingSafely } from "@/lib/billing/pricing-sync";
+import { MIN_CHARGE_CENTS, priceOnDate } from "@/modules/billing/pricing";
 
 export { BillingError };
 
@@ -194,11 +197,16 @@ export async function startCheckout(
     knownCustomerId
   );
 
+  // Dias até o 1º vencimento: parâmetro do painel de administração (padrão 3). O valor é o preço
+  // do plano com o desconto da empresa vigente nesse vencimento (nunca abaixo do mínimo do Asaas).
+  const firstDueDate = addDaysToDate(dateInSaoPaulo(new Date()), await readPlatformSetting("first_due_days"));
+  const discountRules = await loadDiscountRules(admin, ctx.organizationId, moduleSlug);
+  const priceCents = Math.max(MIN_CHARGE_CENTS, priceOnDate(plan.priceCents, discountRules, firstDueDate));
+
   const created = await createAsaasSubscription(callCtx, {
     customerId,
-    valueInReais: centsToReais(plan.priceCents),
-    // Dias até o 1º vencimento: parâmetro do painel de administração (padrão 3).
-    nextDueDate: addDaysToDate(dateInSaoPaulo(new Date()), await readPlatformSetting("first_due_days")),
+    valueInReais: centsToReais(priceCents),
+    nextDueDate: firstDueDate,
     description: `GenteSync · ${plan.name}`,
     externalReference: subscriptionExternalReference(subscription.id),
   });
@@ -208,7 +216,7 @@ export async function startCheckout(
     .from("module_subscriptions")
     .update({
       plan_id: plan.id,
-      contracted_price_cents: plan.priceCents,
+      contracted_price_cents: priceCents,
       status: "pending",
       provider: ASAAS_PROVIDER,
       external_customer_id: customerId,
@@ -233,7 +241,7 @@ export async function startCheckout(
       external_charge_id: first.id,
       reference_period: referencePeriodOf(first.dueDate),
       due_date: first.dueDate,
-      expected_amount_cents: plan.priceCents,
+      expected_amount_cents: priceCents,
       source_request_id: created.requestId,
     });
 
@@ -242,10 +250,13 @@ export async function startCheckout(
     }
   }
 
+  // Próximas cobranças: valor conforme o desconto vigente em cada vencimento.
+  await syncSubscriptionPricingSafely(ctx.organizationId, moduleSlug);
+
   return {
     invoiceUrl: first?.invoiceUrl ?? null,
     dueDate: first?.dueDate ?? null,
-    amountCents: plan.priceCents,
+    amountCents: priceCents,
     planName: plan.name,
     reused: false,
   };

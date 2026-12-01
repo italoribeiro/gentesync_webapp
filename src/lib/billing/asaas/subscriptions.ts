@@ -5,7 +5,7 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    28/11/2026
- * VERSÃO:  1.1.0
+ * VERSÃO:  1.2.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Cria a assinatura mensal do módulo e consulta as cobranças geradas por ela.
@@ -22,6 +22,7 @@
  * - [28/11/2026] v1.0.2: Remoção de assinatura e paginação (`hasMore`) na listagem de cobranças.
  * - [28/11/2026] v1.0.1: Consulta de assinatura e campos extras de cobrança (para webhook e sincronização).
  * - [29/11/2026] v1.1.0: Alteração do valor da assinatura e de uma cobrança (mudança de preço pelo painel).
+ * - [30/11/2026] v1.2.0: Alteração do próximo vencimento (cortesia).
  * =========================================================================================
  */
 
@@ -116,6 +117,23 @@ export async function updateAsaasSubscriptionValue(
     method: "PUT",
     path: `/subscriptions/${encodeURIComponent(subscriptionId)}`,
     body: { value: valueInReais, updatePendingPayments: false },
+  });
+}
+
+/**
+ * Altera o próximo vencimento da assinatura (a próxima cobrança será gerada nesta data). Usado
+ * para suspender a cobrança durante a cortesia.
+ */
+export async function updateAsaasSubscriptionNextDueDate(
+  ctx: AsaasCallContext,
+  subscriptionId: string,
+  nextDueDate: string
+) {
+  return asaasRequest<AsaasSubscription>(ctx, {
+    operation: "subscription.updateNextDueDate",
+    method: "PUT",
+    path: `/subscriptions/${encodeURIComponent(subscriptionId)}`,
+    body: { nextDueDate },
   });
 }
 

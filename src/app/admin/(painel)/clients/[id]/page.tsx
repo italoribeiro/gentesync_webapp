@@ -7,13 +7,14 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    29/11/2026
- * VERSÃO:  1.1.0
+ * VERSÃO:  1.2.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Ficha da empresa: assinatura, plano e valor contratado, vidas usadas no ciclo, carga grátis,
  * cadastro, usuários, cobranças, cargas, webhooks, chamadas ao Asaas e ações do painel.
  * Ações: "Conferir com o Asaas" (sincronização forçada) e "Entrar no sistema" (modo suporte como
- * proprietário por 2 horas), ambas auditadas. Troca de plano, desconto e cortesia: próximas subfases.
+ * proprietário por 2 horas), desconto, cortesia e carga grátis extra, todas auditadas. Troca de
+ * plano pelo admin: junto com a Fase 4.
  *
  * CORRELAÇÕES ARQUITETURAIS:
  * - Depende de: `services/admin.service.ts`, `components/ClientSections.tsx`
@@ -21,6 +22,7 @@
  * CHANGELOG:
  * - [29/11/2026] v1.0.0: Criação.
  * - [30/11/2026] v1.1.0: Botão "Entrar no sistema (2 h)".
+ * - [30/11/2026] v1.2.0: Ações comerciais (`ClientCommercialPanel`: desconto, cortesia, carga grátis extra).
  * =========================================================================================
  */
 
@@ -36,6 +38,7 @@ import { enterClientSupport, fetchAdminClient, syncAdminClient } from "@/service
 import { formatCurrencyFromCents } from "@/services/dashboard.service";
 import { useAdminData } from "../../use-admin-data";
 import { ClientSections } from "../components/ClientSections";
+import { ClientCommercialPanel } from "../components/ClientCommercialPanel";
 
 export default function AdminClientDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -151,6 +154,16 @@ export default function AdminClientDetailPage({ params }: { params: Promise<{ id
             />
             <KpiCard label="Carga grátis" value={freeLoad.label} detail={data.rmConfigured ? "RM configurado" : "RM não configurado"} />
           </div>
+
+          <ClientCommercialPanel
+            key={`${data.commercial.discounts.length}-${data.commercial.courtesyUntil}-${data.commercial.freeLoadRound}`}
+            clientId={id}
+            commercial={data.commercial}
+            onChanged={(message) => {
+              setNotice(message);
+              if (message.ok) reload();
+            }}
+          />
 
           <ClientSections detail={data} />
         </>

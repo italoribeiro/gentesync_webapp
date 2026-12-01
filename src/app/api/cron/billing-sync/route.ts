@@ -5,7 +5,7 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    28/11/2026
- * VERSÃO:  1.0.0
+ * VERSÃO:  1.1.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Chamada pela Vercel Cron (ver `vercel.json`). Confere com o Asaas as assinaturas que precisam
@@ -21,12 +21,14 @@
  *
  * CHANGELOG:
  * - [28/11/2026] v1.0.0: Criação da rotina agendada de reconciliação.
+ * - [30/11/2026] v1.1.0: Também aplica o preço de desconto/cortesia (`syncAllPricingRules`).
  * =========================================================================================
  */
 
 import { NextRequest, NextResponse } from "next/server";
 import { timingSafeEqual } from "crypto";
 import { reconcileDueSubscriptions } from "@/lib/billing/reconcile";
+import { syncAllPricingRules } from "@/lib/billing/pricing-sync";
 
 /** Tempo máximo de execução da função na Vercel (segundos). */
 export const maxDuration = 60;
@@ -58,8 +60,10 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const report = await reconcileDueSubscriptions({ limit: 25, budgetMs: 45_000 });
-    return NextResponse.json({ status: "SUCESSO", ...report });
+    const report = await reconcileDueSubscriptions({ limit: 25, budgetMs: 40_000 });
+    // Desconto e cortesia: confere o valor das cobranças e assinaturas afetadas.
+    const pricing = await syncAllPricingRules(25);
+    return NextResponse.json({ status: "SUCESSO", ...report, pricing });
   } catch (error) {
     console.error("[GenteSync][Cron] Falha na reconciliação:", error);
     const message = error instanceof Error ? error.message : "Erro na reconciliação.";

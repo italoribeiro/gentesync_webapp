@@ -7,7 +7,7 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    28/11/2026
- * VERSÃO:  4.1.0
+ * VERSÃO:  4.2.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Orquestra a tela de cobrança do módulo Coparticipação: carrega o resumo, dispara o checkout
@@ -24,6 +24,7 @@
  *   `usePaymentWatch`.
  * - [28/11/2026] v4.0.0: Escolha do plano por vidas (`PlanSelector`); checkout recebe o plano.
  * - [29/11/2026] v4.1.0: Pagamento no site (`PaymentPanel`: Pix e boleto; cartão no Asaas).
+ * - [30/11/2026] v4.2.0: Avisos de cortesia e desconto; sem painel de pagamento durante a cortesia.
  * =========================================================================================
  */
 
@@ -36,7 +37,12 @@ import { ChargesTable } from "./components/ChargesTable";
 import { PaymentPanel } from "./components/PaymentPanel";
 import { PlanSelector } from "./components/PlanSelector";
 import { usePaymentWatch } from "./use-payment-watch";
-import { ACCESS_PRESENTATION, PLAN_FEATURES } from "@/modules/billing/billing-labels";
+import {
+  ACCESS_PRESENTATION,
+  courtesyNotice,
+  discountNotice,
+  PLAN_FEATURES,
+} from "@/modules/billing/billing-labels";
 import {
   fetchBillingSummary,
   requestCheckout,
@@ -131,8 +137,9 @@ export default function BillingPage() {
     summary.subscription.hasProviderSubscription &&
     selectedCode === summary.currentPlanCode;
   // Painel de pagamento: fatura em aberto do plano escolhido, ou assinatura em atraso.
+  const inCourtesy = Boolean(summary.courtesyUntil);
   const showPaymentPanel =
-    watchPayment && (awaitingPayment || summary.subscription?.status === "past_due");
+    !inCourtesy && watchPayment && (awaitingPayment || summary.subscription?.status === "past_due");
 
   const hint = isActive
     ? "Sua assinatura está em vigor."
@@ -157,6 +164,16 @@ export default function BillingPage() {
 
       {error && <AlertBanner variant="error">{error}</AlertBanner>}
       {notice && <AlertBanner variant="success">{notice}</AlertBanner>}
+      {summary.courtesyUntil && (
+        <AlertBanner variant="info" title="Cortesia">
+          {courtesyNotice(summary.courtesyUntil)}
+        </AlertBanner>
+      )}
+      {summary.discount && (
+        <AlertBanner variant="info" title="Desconto">
+          {discountNotice(summary.discount)}
+        </AlertBanner>
+      )}
 
       {showPaymentPanel && (
         <PaymentPanel key={`${summary.currentPlanCode ?? ""}|${checkoutCount}`} />

@@ -5,7 +5,7 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    29/11/2026
- * VERSÃO:  1.0.0
+ * VERSÃO:  1.1.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Rótulos e tons das situações exibidas no painel (assinatura, carga grátis, execução, webhook),
@@ -16,6 +16,7 @@
  *
  * CHANGELOG:
  * - [29/11/2026] v1.0.0: Criação.
+ * - [30/11/2026] v1.1.0: Textos de desconto (valor, situação, último dia coberto).
  * =========================================================================================
  */
 
@@ -109,4 +110,32 @@ export function formatCnpj(value: string | null | undefined): string {
   const digits = (value ?? "").replace(/\D/g, "");
   if (digits.length !== 14) return value ?? "—";
   return digits.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5");
+}
+
+/** Descrição curta do valor do desconto ("20%" ou "R$ 30,00"). */
+export function discountValueLabel(rule: {
+  kind: "percent" | "fixed";
+  percentOff: number | null;
+  amountOffCents: number | null;
+}): string {
+  if (rule.kind === "percent") {
+    return `${(rule.percentOff ?? 0).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%`;
+  }
+  return ((rule.amountOffCents ?? 0) / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+}
+
+/** Último dia coberto de uma janela [início, fim) — o fim é exclusivo. */
+export function lastCoveredDay(endExclusive: string): string {
+  const [year, month, day] = endExclusive.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day - 1)).toISOString().slice(0, 10);
+}
+
+const DISCOUNT_SITUATION: Record<string, Presentation> = {
+  scheduled: { label: "Agendado", tone: "info" },
+  active: { label: "Em vigor", tone: "success" },
+  ended: { label: "Encerrado", tone: "neutral" },
+};
+
+export function discountSituationPresentation(situation: string): Presentation {
+  return DISCOUNT_SITUATION[situation] ?? { label: situation, tone: "neutral" };
 }

@@ -140,3 +140,41 @@ export const PLAN_FEATURES: readonly string[] = [
 export function chargePresentation(status: string): ChargePresentation {
   return CHARGE_PRESENTATION[status] ?? { label: status, tone: "neutral" };
 }
+
+function brDate(date: string): string {
+  const [year, month, day] = date.slice(0, 10).split("-");
+  return `${day}/${month}/${year}`;
+}
+
+function dayBefore(date: string): string {
+  const [year, month, day] = date.slice(0, 10).split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day - 1)).toISOString().slice(0, 10);
+}
+
+/**
+ * Aviso de cortesia para o cliente (`courtesyUntil` é o primeiro instante sem cortesia).
+ */
+export function courtesyNotice(courtesyUntil: string): string {
+  const lastDay = dayBefore(new Date(new Date(courtesyUntil).getTime() - 3 * 60 * 60 * 1000).toISOString());
+  return `Sua empresa está em cortesia do GenteSync até ${brDate(lastDay)}. Nenhuma cobrança será gerada nesse período.`;
+}
+
+/**
+ * Aviso de desconto para o cliente.
+ */
+export function discountNotice(discount: {
+  kind: "percent" | "fixed";
+  percentOff: number | null;
+  amountOffCents: number | null;
+  startsOn: string;
+  endsOn: string | null;
+}): string {
+  const value =
+    discount.kind === "percent"
+      ? `${(discount.percentOff ?? 0).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%`
+      : ((discount.amountOffCents ?? 0) / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  const period = discount.endsOn
+    ? `nas cobranças com vencimento de ${brDate(discount.startsOn)} a ${brDate(dayBefore(discount.endsOn))}`
+    : `nas cobranças com vencimento a partir de ${brDate(discount.startsOn)}`;
+  return `Desconto de ${value} ${period}. O valor de cada fatura já vem com o desconto.`;
+}

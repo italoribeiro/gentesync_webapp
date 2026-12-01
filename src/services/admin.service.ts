@@ -17,7 +17,8 @@
  *
  * CHANGELOG:
  * - [29/11/2026] v1.0.0: Criação.
- * - [30/11/2026] v1.1.0: `enterClientSupport` (entrar no sistema do cliente).
+ * - [30/11/2026] v1.1.0: `enterClientSupport` (entrar no sistema do cliente); ações comerciais
+ *   (desconto, cortesia, carga grátis extra).
  * =========================================================================================
  */
 
@@ -85,5 +86,28 @@ export const enterClientSupport = (id: string) =>
     `/api/admin/clients/${encodeURIComponent(id)}/support`,
     { method: "POST" }
   );
+
+const post = <T>(path: string, body: unknown) =>
+  call<T>(path, { method: "POST", body: JSON.stringify(body ?? {}) });
+
+export const createClientDiscount = (
+  id: string,
+  body: { kind: "percent" | "fixed"; value: number; months: number | null; applyToOpenInvoice: boolean; reason?: string }
+) => post<{ startsOn: string; endsOn: string | null }>(`/api/admin/clients/${encodeURIComponent(id)}/discounts`, body);
+
+export const endClientDiscount = (id: string, discountId: string, reason?: string) =>
+  post<{ endsOn: string }>(
+    `/api/admin/clients/${encodeURIComponent(id)}/discounts/${encodeURIComponent(discountId)}/end`,
+    { reason }
+  );
+
+export const grantClientCourtesy = (id: string, body: { untilDate: string; planCode: string; reason?: string }) =>
+  post<{ courtesyUntil: string }>(`/api/admin/clients/${encodeURIComponent(id)}/courtesy`, body);
+
+export const endClientCourtesy = (id: string, reason?: string) =>
+  post<{ nextDueDate: string | null }>(`/api/admin/clients/${encodeURIComponent(id)}/courtesy/end`, { reason });
+
+export const grantClientFreeLoad = (id: string, body: { maxLives: number; reason?: string }) =>
+  post<{ round: number; maxLives: number }>(`/api/admin/clients/${encodeURIComponent(id)}/free-load`, body);
 
 export const fetchBillingMonitor = () => call<BillingMonitorData>("/api/admin/monitor");

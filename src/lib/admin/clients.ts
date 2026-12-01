@@ -5,7 +5,7 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    29/11/2026
- * VERSÃO:  1.0.0
+ * VERSÃO:  1.1.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Lista e ficha das empresas clientes para o painel (`service_role`, todas as empresas):
@@ -22,6 +22,7 @@
  *
  * CHANGELOG:
  * - [29/11/2026] v1.0.0: Criação.
+ * - [30/11/2026] v1.1.0: Ficha com descontos, cortesia, carga grátis extra e planos (ações comerciais).
  * =========================================================================================
  */
 
@@ -31,6 +32,8 @@ import type { PlatformAdminContext } from "@/lib/admin/guard";
 import { BillingError } from "@/lib/billing/errors";
 import { syncModuleSubscription, type SyncResult } from "@/lib/billing/sync";
 import { countLivesInCycle } from "@/lib/plan-usage";
+import { readPlatformSetting } from "@/lib/billing/settings";
+import { dateInSaoPaulo } from "@/modules/billing/asaas-mapping";
 import { MODULE_SLUGS } from "@/modules/billing/module-access";
 
 const MODULE = MODULE_SLUGS.COPARTICIPACAO;
@@ -150,7 +153,7 @@ export async function getClientDetail(organizationId: string) {
     client.from("organization_members").select("user_id, role, created_at").eq("organization_id", organizationId).is("support_expires_at", null),
     client
       .from("module_subscriptions")
-      .select("status, provider, plan_id, contracted_price_cents, current_period_end, past_due_since, canceled_at, external_customer_id, external_subscription_id, free_run_id, free_load_claimed_at, free_load_completed_at, updated_at")
+      .select("status, provider, plan_id, contracted_price_cents, current_period_end, past_due_since, canceled_at, external_customer_id, external_subscription_id, free_run_id, free_load_claimed_at, free_load_completed_at, updated_at, courtesy_until, courtesy_plan_id, free_load_round, free_load_max_lives")
       .eq("organization_id", organizationId)
       .eq("module_slug", MODULE)
       .maybeSingle(),
@@ -211,6 +214,27 @@ export async function getClientDetail(organizationId: string) {
 
   const lives = await countLivesInCycle(organizationId, MODULE);
 
+  const [discounts, planOptions, defaultFreeLives] = await Promise.all([
+    client
+      .from("subscription_discounts")
+      .select("id, kind, percent_off, amount_off_cents, starts_on, ends_on, apply_to_open_invoice, reason, created_at, canceled_at")
+      .eq("organization_id", organizationId)
+      .eq("module_slug", MODULE)
+      .order("created_at", { ascending: false }),
+    client
+      .from("plans")
+      .select("id, code, name, price_cents, max_lives, is_active")
+      .eq("module_slug", MODULE)
+      .order("sort_order"),
+    readPlatformSetting("free_load_max_lives"),
+  ]);
+  if (discounts.error) throw discounts.error;
+  if (planOptions.error) throw planOptions.error;
+
+  const courtesyPlanName = sub.data?.courtesy_plan_id
+    ? ((planOptions.data ?? []).find((plan) => plan.id === sub.data?.courtesy_plan_id)?.name as string | undefined) ?? null
+    : null;
+
   return {
     organization: org,
     rmConfigured: (rm.count ?? 0) > 0,
@@ -234,6 +258,36 @@ export async function getClientDetail(organizationId: string) {
     events: events.data ?? [],
     providerRequests: requests.data ?? [],
     adminActions: actions.data ?? [],
+    commercial: {
+      discounts: (discounts.data ?? []).map((row) => ({
+        id: row.id as string,
+        kind: row.kind as "percent" | "fixed",
+        percentOff: row.percent_off === null ? null : Number(row.percent_off),
+        amountOffCents: (row.amount_off_cents as number | null) ?? null,
+        startsOn: row.starts_on as string,
+        endsOn: (row.ends_on as string | null) ?? null,
+        applyToOpenInvoice: row.apply_to_open_invoice as boolean,
+        reason: (row.reason as string | null) ?? null,
+        createdAt: row.created_at as string,
+        canceledAt: (row.canceled_at as string | null) ?? null,
+      })),
+      courtesyUntil: (sub.data?.courtesy_until as string | null | undefined) ?? null,
+      courtesyActive:
+        Boolean(sub.data?.courtesy_until) && new Date(sub.data?.courtesy_until as string).getTime() > Date.now(),
+      /** Hoje (`AAAA-MM-DD`, São Paulo), para a tela calcular a situação dos descontos. */
+      today: dateInSaoPaulo(new Date()),
+      courtesyPlanName,
+      freeLoadRound: (sub.data?.free_load_round as number | undefined) ?? 0,
+      freeLoadMaxLives: (sub.data?.free_load_max_lives as number | null | undefined) ?? null,
+      defaultFreeLives,
+      plans: (planOptions.data ?? []).map((plan) => ({
+        code: plan.code as string,
+        name: plan.name as string,
+        priceCents: plan.price_cents as number,
+        maxLives: (plan.max_lives as number | null) ?? null,
+        isActive: plan.is_active as boolean,
+      })),
+    },
   };
 }
 

@@ -24,12 +24,14 @@
  * CHANGELOG:
  * - [28/11/2026] v1.0.0: Criação da gravação de cobranças no razão e do estado da assinatura.
  * - [29/11/2026] v1.1.0: Mudança de assinatura readmite linhas "Fora do plano" (`releaseOutOfPlanRowsSafely`);
- *   valor esperado de cobrança nova = `contracted_price_cents` da assinatura (migration 007).
+ *   valor esperado de cobrança nova = preço do plano com o desconto vigente no vencimento.
  * =========================================================================================
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { releaseOutOfPlanRowsSafely } from "@/lib/plan-usage";
+import { loadDiscountRules } from "@/lib/billing/pricing-sync";
+import { priceOnDate } from "@/modules/billing/pricing";
 import { reaisToCents, referencePeriodOf } from "@/modules/billing/asaas-mapping";
 import {
   chargeStatusFromAsaas,
@@ -132,11 +134,10 @@ export async function applyPaymentToLedger(
     return { status: merged, changed: merged !== existing.status, dueDate };
   }
 
-  // Cobrança nova: o valor esperado é o contratado na assinatura (ou, se ausente, o preço do plano).
+  // Cobrança nova: o valor esperado é o preço do plano com o desconto vigente no vencimento
+  // (`modules/billing/pricing.ts`); sem plano, o valor contratado.
   let expectedCents = providerValueCents ?? 0;
-  if (sub.contracted_price_cents !== null && sub.contracted_price_cents !== undefined) {
-    expectedCents = sub.contracted_price_cents;
-  } else if (sub.plan_id) {
+  if (sub.plan_id) {
     const { data: plan, error: planError } = await admin
       .from("plans")
       .select("price_cents")
@@ -144,7 +145,14 @@ export async function applyPaymentToLedger(
       .maybeSingle();
 
     if (planError) throw planError;
-    if (plan) expectedCents = plan.price_cents;
+    if (plan) {
+      const rules = await loadDiscountRules(admin, sub.organization_id, sub.module_slug);
+      expectedCents = payment.dueDate
+        ? priceOnDate(plan.price_cents, rules, payment.dueDate)
+        : plan.price_cents;
+    }
+  } else if (sub.contracted_price_cents !== null && sub.contracted_price_cents !== undefined) {
+    expectedCents = sub.contracted_price_cents;
   }
 
   const dueDate = payment.dueDate ?? null;

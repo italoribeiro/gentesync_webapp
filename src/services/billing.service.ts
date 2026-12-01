@@ -5,7 +5,7 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    28/11/2026
- * VERSÃO:  2.1.0
+ * VERSÃO:  2.2.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Cliente HTTP tipado da tela `/billing`: resumo de cobrança, checkout e verificação de pagamento.
@@ -19,6 +19,7 @@
  * - [28/11/2026] v1.0.1: Adicionada a verificação de pagamento (sincronização manual).
  * - [28/11/2026] v2.0.0: Catálogo de planos por vidas; `requestCheckout(planCode)`.
  * - [29/11/2026] v2.1.0: Pagamento no site (`fetchOpenCharge`, `fetchPixPayment`, `fetchBoletoPayment`).
+ * - [30/11/2026] v2.2.0: `courtesyUntil` e `discount` no resumo.
  * =========================================================================================
  */
 
@@ -65,6 +66,16 @@ export interface BillingSummary {
     hasProviderSubscription: boolean;
   } | null;
   charges: BillingCharge[];
+  /** Cortesia em vigor até este instante (exclusivo); nulo sem cortesia. */
+  courtesyUntil: string | null;
+  /** Desconto em vigor (ou agendado) para as cobranças. */
+  discount: {
+    kind: "percent" | "fixed";
+    percentOff: number | null;
+    amountOffCents: number | null;
+    startsOn: string;
+    endsOn: string | null;
+  } | null;
 }
 
 export interface CheckoutResponse {

@@ -5,7 +5,7 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    28/11/2026
- * VERSÃO:  2.0.0
+ * VERSÃO:  2.1.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Alimenta a tela `/billing`: catálogo de planos do módulo (o usuário escolhe), plano atual da
@@ -21,6 +21,7 @@
  * - [28/11/2026] v1.0.0: Criação do resumo de cobrança.
  * - [28/11/2026] v2.0.0: Devolve o catálogo de planos (escolha do usuário), o plano atual e a
  *   sugestão pela faixa declarada, no lugar do plano único.
+ * - [30/11/2026] v2.1.0: Informa cortesia (`courtesyUntil`) e desconto em vigor ou agendado (`discount`).
  * =========================================================================================
  */
 
@@ -31,6 +32,10 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { hasPermission } from "@/lib/rbac";
 import { listPlanOptions, suggestPlanForOrganization } from "@/lib/billing/plans";
 import { MODULE_SLUGS } from "@/modules/billing/module-access";
+import { io } from "next/cache";
+import { loadDiscountRules } from "@/lib/billing/pricing-sync";
+import { activeDiscountOn } from "@/modules/billing/pricing";
+import { dateInSaoPaulo } from "@/modules/billing/asaas-mapping";
 
 /**
  * GET /api/billing/summary
@@ -47,7 +52,7 @@ export async function GET() {
       suggestPlanForOrganization(admin, ctx.organizationId, moduleSlug),
       admin
         .from("module_subscriptions")
-        .select("status, provider, plan_id, current_period_end, external_subscription_id")
+        .select("status, provider, plan_id, current_period_end, external_subscription_id, courtesy_until, contracted_price_cents")
         .eq("organization_id", ctx.organizationId)
         .eq("module_slug", moduleSlug)
         .maybeSingle(),
@@ -63,6 +68,17 @@ export async function GET() {
     if (subscriptionResult.error) throw subscriptionResult.error;
 
     const subscription = subscriptionResult.data;
+
+    // Cortesia e desconto em vigor (para avisos na tela; os valores cobrados vêm do Asaas).
+    await io();
+    const now = new Date();
+    const today = dateInSaoPaulo(now);
+    const courtesyUntil =
+      subscription?.courtesy_until && new Date(subscription.courtesy_until).getTime() > now.getTime()
+        ? (subscription.courtesy_until as string)
+        : null;
+    const rules = await loadDiscountRules(admin, ctx.organizationId, moduleSlug);
+    const discount = activeDiscountOn(rules, today) ?? rules.find((rule) => rule.startsOn > today) ?? null;
     const currentPlan = subscription?.plan_id
       ? plans.find((plan) => plan.id === subscription.plan_id) ?? null
       : null;
@@ -90,6 +106,16 @@ export async function GET() {
           }
         : null,
       charges: chargesResult.data ?? [],
+      courtesyUntil,
+      discount: discount
+        ? {
+            kind: discount.kind,
+            percentOff: discount.percentOff,
+            amountOffCents: discount.amountOffCents,
+            startsOn: discount.startsOn,
+            endsOn: discount.endsOn,
+          }
+        : null,
     });
   } catch (error) {
     const guarded = guardErrorResponse(error);
