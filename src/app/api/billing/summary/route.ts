@@ -84,7 +84,10 @@ export async function GET() {
     const rules = await loadDiscountRules(admin, ctx.organizationId, moduleSlug);
     const discount =
       bestDiscountOn(currentPlan?.priceCents ?? 0, rules, today) ??
-      rules.filter((rule) => rule.startsOn > today).sort((a, b) => a.startsOn.localeCompare(b.startsOn))[0] ??
+      rules
+        // Agendado de verdade: começa depois de hoje e tem janela não vazia (encerrado antes de começar não conta).
+        .filter((rule) => rule.startsOn > today && (rule.endsOn === null || rule.endsOn > rule.startsOn))
+        .sort((a, b) => a.startsOn.localeCompare(b.startsOn))[0] ??
       null;
 
     return NextResponse.json({

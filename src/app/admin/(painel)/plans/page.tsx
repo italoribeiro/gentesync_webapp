@@ -7,11 +7,11 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    29/11/2026
- * VERSÃO:  2.0.0
+ * VERSÃO:  2.1.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
- * Gestão da oferta do módulo Coparticipação em abas: Planos (cadastro completo). As abas de
- * Campanhas e Cupons entram nas próximas etapas. Cada aba é um componente próprio.
+ * Gestão da oferta do módulo Coparticipação em abas: Planos (cadastro completo) e Campanhas.
+ * Cada aba é um componente próprio.
  *
  * CORRELAÇÕES ARQUITETURAIS:
  * - Depende de: `components/PlansTab.tsx`, `components/segmented-control.tsx`
@@ -19,6 +19,7 @@
  * CHANGELOG:
  * - [29/11/2026] v1.0.0: Criação (edição dos planos fixos).
  * - [01/12/2026] v2.0.0: Planos dinâmicos (tabela compacta, painel lateral, prévia da vitrine).
+ * - [01/12/2026] v2.1.0: Aba Campanhas.
  * =========================================================================================
  */
 
@@ -26,8 +27,9 @@ import { useState } from "react";
 import { PageHeader } from "@/components/page-header";
 import { SegmentedControl } from "@/components/segmented-control";
 import { PlansTab } from "./components/PlansTab";
+import { CampaignsTab } from "./components/CampaignsTab";
 
-type Tab = "plans";
+type Tab = "plans" | "campaigns";
 
 export default function AdminPlansPage() {
   const [tab, setTab] = useState<Tab>("plans");
@@ -42,9 +44,13 @@ export default function AdminPlansPage() {
         ariaLabel="Seções"
         value={tab}
         onChange={setTab}
-        options={[{ value: "plans", label: "Planos" }]}
+        options={[
+          { value: "plans", label: "Planos" },
+          { value: "campaigns", label: "Campanhas" },
+        ]}
       />
       {tab === "plans" && <PlansTab />}
+      {tab === "campaigns" && <CampaignsTab />}
     </div>
   );
 }

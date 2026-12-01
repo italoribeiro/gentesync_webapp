@@ -5,7 +5,7 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    28/11/2026
- * VERSÃO:  2.2.0
+ * VERSÃO:  2.3.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Inicia (ou retoma) a assinatura de um módulo para a organização:
@@ -32,6 +32,7 @@
  * - [29/11/2026] v2.1.0: Prazo do 1º vencimento vem de `billing_settings.first_due_days`; grava o
  *   valor contratado (`contracted_price_cents`).
  * - [30/11/2026] v2.2.0: Valor com o desconto da empresa (`modules/billing/pricing.ts`).
+ * - [01/12/2026] v2.3.0: Campanha em vigor aplicada à nova assinatura (`lib/billing/offers.ts`).
  * =========================================================================================
  */
 
@@ -64,6 +65,7 @@ import { chargeStatusFromAsaas } from "@/modules/billing/billing-state";
 import { syncModuleSubscription } from "@/lib/billing/sync";
 import { readPlatformSetting } from "@/lib/billing/settings";
 import { loadDiscountRules, syncSubscriptionPricingSafely } from "@/lib/billing/pricing-sync";
+import { applyCampaignToNewSubscription, resetPendingOffers } from "@/lib/billing/offers";
 import { MIN_CHARGE_CENTS, priceOnDate } from "@/modules/billing/pricing";
 
 export { BillingError };
@@ -76,6 +78,8 @@ export interface CheckoutResult {
   planName: string;
   /** true quando já havia uma assinatura pendente e a fatura em aberto foi reaproveitada. */
   reused: boolean;
+  /** Campanha aplicada à nova assinatura (se houver). */
+  campaignName?: string | null;
 }
 
 const PROFILE_COLUMNS =
@@ -200,6 +204,17 @@ export async function startCheckout(
   // Dias até o 1º vencimento: parâmetro do painel de administração (padrão 3). O valor é o preço
   // do plano com o desconto da empresa vigente nesse vencimento (nunca abaixo do mínimo do Asaas).
   const firstDueDate = addDaysToDate(dateInSaoPaulo(new Date()), await readPlatformSetting("first_due_days"));
+
+  // Ofertas da nova assinatura: desfaz as de uma tentativa anterior não paga e aplica a campanha em
+  // vigor para o plano (o cupom entra junto; vale só o maior desconto em cada vencimento).
+  await resetPendingOffers(admin, ctx.organizationId, moduleSlug);
+  const campaignName = await applyCampaignToNewSubscription(
+    admin,
+    ctx.organizationId,
+    moduleSlug,
+    { id: plan.id, priceCents: plan.priceCents },
+    firstDueDate
+  );
   const discountRules = await loadDiscountRules(admin, ctx.organizationId, moduleSlug);
   const priceCents = Math.max(MIN_CHARGE_CENTS, priceOnDate(plan.priceCents, discountRules, firstDueDate));
 
@@ -259,6 +274,7 @@ export async function startCheckout(
     amountCents: priceCents,
     planName: plan.name,
     reused: false,
+    campaignName,
   };
 }
 

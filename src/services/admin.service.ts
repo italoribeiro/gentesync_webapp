@@ -26,6 +26,7 @@ import type { PlatformOverview } from "@/modules/admin/overview";
 import type { AdminSettingView } from "@/lib/admin/settings";
 import type { AdminPlanView, PlanInput, PlanPatch, PriceChangeReport } from "@/lib/admin/plans";
 import type { PlanCardView } from "@/modules/billing/plan-catalog";
+import type { AdminCampaignView, CampaignInput } from "@/lib/admin/campaigns";
 import type { AdminClientDetail, AdminClientRow } from "@/lib/admin/clients";
 import type { BillingMonitorData } from "@/lib/admin/monitor";
 import type { SyncResult } from "@/lib/billing/sync";
@@ -40,6 +41,7 @@ export type {
   PriceChangeReport,
   PlanInput,
   PlanCardView,
+  AdminCampaignView,
 };
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
@@ -142,5 +144,19 @@ export const endClientCourtesy = (id: string, reason?: string) =>
 
 export const grantClientFreeLoad = (id: string, body: { maxLives: number; reason?: string }) =>
   post<{ round: number; maxLives: number }>(`/api/admin/clients/${encodeURIComponent(id)}/free-load`, body);
+
+export const fetchAdminCampaigns = () => call<AdminCampaignView[]>("/api/admin/campaigns");
+
+export const createAdminCampaign = (input: Omit<CampaignInput, "reason"> & { reason?: string }) =>
+  call<{ campaign: AdminCampaignView; appliedToExisting: number }>("/api/admin/campaigns", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+
+export const endAdminCampaign = (id: string, reason?: string) =>
+  call<{ canceledScheduled: number }>(`/api/admin/campaigns/${encodeURIComponent(id)}/end`, {
+    method: "POST",
+    body: JSON.stringify({ reason }),
+  });
 
 export const fetchBillingMonitor = () => call<BillingMonitorData>("/api/admin/monitor");
