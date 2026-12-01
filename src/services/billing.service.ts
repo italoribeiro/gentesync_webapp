@@ -23,6 +23,8 @@
  * =========================================================================================
  */
 
+import type { PlanCardView } from "@/modules/billing/plan-catalog";
+
 export type BillingAccessState =
   | "free_available"
   | "free_in_progress"
@@ -40,14 +42,8 @@ export interface BillingCharge {
   received_amount_cents: number | null;
 }
 
-export interface BillingPlanOption {
-  code: string;
-  name: string;
-  priceCents: number;
-  /** Limite de vidas por ciclo; nulo = sob consulta. */
-  maxLives: number | null;
-  checkoutEnabled: boolean;
-}
+/** Cartão de plano da vitrine (`modules/billing/plan-catalog.ts`). */
+export type BillingPlanOption = PlanCardView;
 
 export interface BillingSummary {
   moduleSlug: string;
@@ -70,9 +66,10 @@ export interface BillingSummary {
   courtesyUntil: string | null;
   /** Desconto em vigor (ou agendado) para as cobranças. */
   discount: {
-    kind: "percent" | "fixed";
+    kind: "percent" | "fixed" | "price";
     percentOff: number | null;
     amountOffCents: number | null;
+    priceCents: number | null;
     startsOn: string;
     endsOn: string | null;
   } | null;

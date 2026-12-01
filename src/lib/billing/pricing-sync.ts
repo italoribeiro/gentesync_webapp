@@ -84,7 +84,7 @@ export async function loadDiscountRules(
 ): Promise<DiscountRule[]> {
   const { data, error } = await admin
     .from("subscription_discounts")
-    .select("id, kind, percent_off, amount_off_cents, starts_on, ends_on, created_at")
+    .select("id, kind, percent_off, amount_off_cents, price_cents, starts_on, ends_on, created_at")
     .eq("organization_id", organizationId)
     .eq("module_slug", moduleSlug);
 
@@ -92,9 +92,10 @@ export async function loadDiscountRules(
 
   return (data ?? []).map((row) => ({
     id: row.id as string,
-    kind: row.kind as "percent" | "fixed",
+    kind: row.kind as DiscountRule["kind"],
     percentOff: row.percent_off === null ? null : Number(row.percent_off),
     amountOffCents: (row.amount_off_cents as number | null) ?? null,
+    priceCents: (row.price_cents as number | null) ?? null,
     startsOn: row.starts_on as string,
     endsOn: (row.ends_on as string | null) ?? null,
     createdAt: row.created_at as string,

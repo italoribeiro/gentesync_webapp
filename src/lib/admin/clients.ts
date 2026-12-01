@@ -33,6 +33,7 @@ import { BillingError } from "@/lib/billing/errors";
 import { syncModuleSubscription, type SyncResult } from "@/lib/billing/sync";
 import { countLivesInCycle } from "@/lib/plan-usage";
 import { readPlatformSetting } from "@/lib/billing/settings";
+import { listPlanAssignments } from "@/lib/admin/plans";
 import { dateInSaoPaulo } from "@/modules/billing/asaas-mapping";
 import { MODULE_SLUGS } from "@/modules/billing/module-access";
 
@@ -217,13 +218,13 @@ export async function getClientDetail(organizationId: string) {
   const [discounts, planOptions, defaultFreeLives] = await Promise.all([
     client
       .from("subscription_discounts")
-      .select("id, kind, percent_off, amount_off_cents, starts_on, ends_on, apply_to_open_invoice, reason, created_at, canceled_at")
+      .select("id, kind, percent_off, amount_off_cents, price_cents, source, starts_on, ends_on, apply_to_open_invoice, reason, created_at, canceled_at")
       .eq("organization_id", organizationId)
       .eq("module_slug", MODULE)
       .order("created_at", { ascending: false }),
     client
       .from("plans")
-      .select("id, code, name, price_cents, max_lives, is_active")
+      .select("id, code, name, price_cents, max_lives, is_active, is_public, archived_at")
       .eq("module_slug", MODULE)
       .order("sort_order"),
     readPlatformSetting("free_load_max_lives"),
@@ -261,9 +262,11 @@ export async function getClientDetail(organizationId: string) {
     commercial: {
       discounts: (discounts.data ?? []).map((row) => ({
         id: row.id as string,
-        kind: row.kind as "percent" | "fixed",
+        kind: row.kind as "percent" | "fixed" | "price",
         percentOff: row.percent_off === null ? null : Number(row.percent_off),
         amountOffCents: (row.amount_off_cents as number | null) ?? null,
+        priceCents: (row.price_cents as number | null) ?? null,
+        source: row.source as "admin" | "campaign" | "coupon",
         startsOn: row.starts_on as string,
         endsOn: (row.ends_on as string | null) ?? null,
         applyToOpenInvoice: row.apply_to_open_invoice as boolean,
@@ -286,7 +289,10 @@ export async function getClientDetail(organizationId: string) {
         priceCents: plan.price_cents as number,
         maxLives: (plan.max_lives as number | null) ?? null,
         isActive: plan.is_active as boolean,
+        isPublic: plan.is_public as boolean,
+        archived: Boolean(plan.archived_at),
       })),
+      assignedPlans: await listPlanAssignments(organizationId),
     },
   };
 }

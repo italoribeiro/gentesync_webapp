@@ -24,7 +24,8 @@
 
 import type { PlatformOverview } from "@/modules/admin/overview";
 import type { AdminSettingView } from "@/lib/admin/settings";
-import type { AdminPlanView, PlanPatch, PriceChangeReport } from "@/lib/admin/plans";
+import type { AdminPlanView, PlanInput, PlanPatch, PriceChangeReport } from "@/lib/admin/plans";
+import type { PlanCardView } from "@/modules/billing/plan-catalog";
 import type { AdminClientDetail, AdminClientRow } from "@/lib/admin/clients";
 import type { BillingMonitorData } from "@/lib/admin/monitor";
 import type { SyncResult } from "@/lib/billing/sync";
@@ -37,6 +38,8 @@ export type {
   BillingMonitorData,
   PlatformOverview,
   PriceChangeReport,
+  PlanInput,
+  PlanCardView,
 };
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
@@ -64,12 +67,42 @@ export const saveAdminSetting = (key: string, value: number, reason: string) =>
     body: JSON.stringify({ key, value, reason: reason || undefined }),
   });
 
-export const fetchAdminPlans = () => call<AdminPlanView[]>("/api/admin/plans");
+export const fetchAdminPlans = (includeArchived = false) =>
+  call<{ plans: AdminPlanView[]; ranges: { code: string; label: string }[] }>(
+    `/api/admin/plans${includeArchived ? "?archived=1" : ""}`
+  );
+
+export const createAdminPlan = (input: PlanInput, reason: string) =>
+  call<AdminPlanView>("/api/admin/plans", {
+    method: "POST",
+    body: JSON.stringify({ ...input, reason: reason || undefined }),
+  });
 
 export const saveAdminPlan = (code: string, patch: PlanPatch, reason: string) =>
   call<{ plan: AdminPlanView; priceReport: PriceChangeReport | null }>("/api/admin/plans", {
     method: "PATCH",
     body: JSON.stringify({ code, ...patch, reason: reason || undefined }),
+  });
+
+export const runAdminPlanAction = (
+  code: string,
+  action: "duplicate" | "move" | "archive" | "restore",
+  extra: { direction?: "up" | "down"; reason?: string } = {}
+) =>
+  call<unknown>(`/api/admin/plans/${encodeURIComponent(code)}`, {
+    method: "POST",
+    body: JSON.stringify({ action, ...extra }),
+  });
+
+export const deleteAdminPlan = (code: string) =>
+  call<{ deleted: boolean }>(`/api/admin/plans/${encodeURIComponent(code)}`, { method: "DELETE" });
+
+export const fetchPlanPreview = () => call<PlanCardView[]>("/api/admin/plans/preview");
+
+export const setClientPlanAssignment = (id: string, code: string, assigned: boolean) =>
+  call<{ assigned: boolean }>(`/api/admin/clients/${encodeURIComponent(id)}/plans`, {
+    method: "POST",
+    body: JSON.stringify({ code, assigned }),
   });
 
 export const fetchAdminClients = (search: string) =>

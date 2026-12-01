@@ -7,7 +7,7 @@
  * PRODUTO: GenteSync Enterprise SaaS - Billing
  * AUTOR:   GenteSync Engineering
  * DATA:    28/11/2026
- * VERSÃO:  1.1.0
+ * VERSÃO:  2.0.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Escolha do plano por vidas e botão de pagamento. O usuário escolhe livremente; a faixa de
@@ -16,24 +16,21 @@
  * "Pagar fatura"). O cartão é pago somente na página segura do Asaas, e a tela informa isso.
  *
  * CORRELAÇÕES ARQUITETURAIS:
- * - Depende de: `view-card.tsx`, `status-pill.tsx`, `PlanOptionCard.tsx`
+ * - Depende de: `view-card.tsx`, `status-pill.tsx`, `components/plans/plan-grid.tsx`
  * - Consumido por: `billing/page.tsx`
  *
  * CHANGELOG:
  * - [28/11/2026] v1.0.0: Substitui o cartão de plano único (`PlanCard`).
  * - [29/11/2026] v1.1.0: Sem o botão "Abrir fatura" (pagamento no `PaymentPanel`).
+ * - [01/12/2026] v2.0.0: Cartões da vitrine compartilhada (`PlanGrid`), com oferta de campanha.
  * =========================================================================================
  */
 
 import { CheckCircle2, CreditCard, ShieldCheck, Sparkles } from "lucide-react";
 import { ViewCard } from "@/components/view-card";
 import { StatusPill } from "@/components/status-pill";
-import { PlanOptionCard } from "./PlanOptionCard";
-import {
-  CARD_VIA_ASAAS_NOTICE,
-  LIVES_EXPLANATION,
-  livesLimitLabel,
-} from "@/modules/billing/billing-labels";
+import { PlanGrid } from "@/components/plans/plan-grid";
+import { CARD_VIA_ASAAS_NOTICE, LIVES_EXPLANATION } from "@/modules/billing/billing-labels";
 import type { BillingPlanOption } from "@/services/billing.service";
 
 interface PlanSelectorProps {
@@ -93,25 +90,23 @@ export function PlanSelector({
       <div className="space-y-6">
         <p className="text-xs text-slate-500">{LIVES_EXPLANATION}</p>
 
-        <div
-          role="radiogroup"
-          aria-label="Planos por vidas"
-          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3"
-        >
-          {plans.map((plan) => (
-            <PlanOptionCard
-              key={plan.code}
-              name={plan.name}
-              maxLives={plan.maxLives}
-              priceCents={plan.priceCents}
-              checkoutEnabled={plan.checkoutEnabled}
-              selected={plan.code === selectedCode}
-              suggested={plan.code === suggestedCode}
-              current={plan.code === currentCode}
-              onSelect={() => onSelect(plan.code)}
-            />
-          ))}
-        </div>
+        <PlanGrid
+          plans={plans}
+          mode="select"
+          selectedCode={selectedCode}
+          onSelect={onSelect}
+          badges={Object.fromEntries(
+            plans.map((plan) => [
+              plan.code,
+              [
+                ...(plan.code === currentCode ? [{ label: "Plano atual", tone: "success" as const }] : []),
+                ...(plan.code === suggestedCode && plan.code !== currentCode
+                  ? [{ label: "Sugerido", tone: "info" as const }]
+                  : []),
+              ],
+            ])
+          )}
+        />
 
         {hasConsultPlan && (
           <p className="text-xs text-slate-500">
@@ -146,7 +141,7 @@ export function PlanSelector({
                 {paying
                   ? "Aguarde..."
                   : selected
-                      ? `Assinar ${livesLimitLabel(selected.maxLives).toLowerCase()}`
+                      ? `Assinar ${selected.name}`
                       : "Escolha um plano"}
               </button>
             ) : (

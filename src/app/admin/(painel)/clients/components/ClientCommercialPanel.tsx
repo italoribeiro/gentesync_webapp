@@ -7,13 +7,14 @@
  * PRODUTO: GenteSync Enterprise SaaS - Painel de Administração
  * AUTOR:   GenteSync Engineering
  * DATA:    30/11/2026
- * VERSÃO:  1.0.0
+ * VERSÃO:  1.1.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Ações comerciais na ficha do cliente (o administrador decide tudo):
  * - Desconto: % ou R$, por N meses ou sem prazo, a partir do próximo ciclo (padrão) ou já na
  *   fatura em aberto; lista com situação e "Encerrar".
  * - Cortesia: até uma data (renovável), com o plano que define o limite de vidas; "Encerrar".
+ * - Planos privados: liberar ou retirar para a empresa.
  * - Carga grátis extra: limite de vidas escolhido (padrão = parâmetro geral).
  * As regras e validações ficam no servidor (`lib/admin/commercial.ts`); este componente só coleta
  * os dados, chama o serviço e avisa o resultado por `onChanged`.
@@ -24,6 +25,7 @@
  *
  * CHANGELOG:
  * - [30/11/2026] v1.0.0: Criação.
+ * - [01/12/2026] v1.1.0: Liberação de planos privados; origem do desconto.
  * =========================================================================================
  */
 
@@ -32,6 +34,7 @@ import { DataTable } from "@/components/data-table";
 import { StatusPill } from "@/components/status-pill";
 import { ViewCard } from "@/components/view-card";
 import {
+  DISCOUNT_SOURCE_LABEL,
   discountSituationPresentation,
   discountValueLabel,
   formatDate,
@@ -44,6 +47,7 @@ import {
   endClientDiscount,
   grantClientCourtesy,
   grantClientFreeLoad,
+  setClientPlanAssignment,
   type AdminClientDetail,
 } from "@/services/admin.service";
 import { formatCurrencyFromCents } from "@/services/dashboard.service";
@@ -81,6 +85,11 @@ export function ClientCommercialPanel({ clientId, commercial, onChanged }: Clien
   const [untilDate, setUntilDate] = useState("");
   const [planCode, setPlanCode] = useState(defaultPlan);
   const [courtesyReason, setCourtesyReason] = useState("");
+
+  // Planos privados
+  const assignedCodes = new Set(commercial.assignedPlans.map((plan) => plan.code));
+  const assignable = commercial.plans.filter((plan) => !plan.isPublic && !plan.archived && !assignedCodes.has(plan.code));
+  const [privateCode, setPrivateCode] = useState(assignable[0]?.code ?? "");
 
   // Carga grátis extra
   const [freeLives, setFreeLives] = useState(String(commercial.defaultFreeLives));
@@ -148,6 +157,14 @@ export function ClientCommercialPanel({ clientId, commercial, onChanged }: Clien
     });
   }
 
+  function handleAssign(code: string, assigned: boolean) {
+    if (!code) return;
+    void run(`plan-${code}`, async () => {
+      await setClientPlanAssignment(clientId, code, assigned);
+      return assigned ? "Plano privado liberado para a empresa." : "Plano privado retirado da empresa.";
+    });
+  }
+
   function handleFreeLoad() {
     const lives = Number(freeLives);
     if (!Number.isInteger(lives) || lives < 1) return onChanged({ ok: false, text: "Informe o limite de vidas." });
@@ -168,6 +185,7 @@ export function ClientCommercialPanel({ clientId, commercial, onChanged }: Clien
           <DataTable
             columns={[
               { header: "Desconto", render: (row) => discountValueLabel(row) },
+              { header: "Origem", render: (row) => DISCOUNT_SOURCE_LABEL[row.source] ?? row.source },
               { header: "Vencimentos a partir de", render: (row) => formatDate(row.startsOn) },
               { header: "Até", render: (row) => (row.endsOn ? formatDate(lastCoveredDay(row.endsOn)) : "Sem prazo") },
               {
@@ -286,6 +304,42 @@ export function ClientCommercialPanel({ clientId, commercial, onChanged }: Clien
               {busy === "courtesy" ? "Salvando..." : courtesyActive ? "Renovar cortesia" : "Conceder cortesia"}
             </button>
           </div>
+        </div>
+      </ViewCard>
+
+      <ViewCard
+        title="Planos privados"
+        description="Planos privados não aparecem na vitrine; só para as empresas liberadas aqui."
+      >
+        <div className="space-y-3">
+          {commercial.assignedPlans.length === 0 ? (
+            <p className="text-sm text-slate-500">Nenhum plano privado liberado.</p>
+          ) : (
+            <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200">
+              {commercial.assignedPlans.map((plan) => (
+                <li key={plan.code} className="flex items-center justify-between px-3 py-2 text-sm">
+                  <span>{plan.name}</span>
+                  <button type="button" onClick={() => handleAssign(plan.code, false)} disabled={busy !== null} className="text-xs text-red-700 hover:underline disabled:opacity-60">
+                    Retirar
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {assignable.length > 0 && (
+            <div className="flex gap-2">
+              <select value={privateCode} onChange={(event) => setPrivateCode(event.target.value)} className={field}>
+                {assignable.map((plan) => (
+                  <option key={plan.code} value={plan.code}>
+                    {plan.name} · {formatCurrencyFromCents(plan.priceCents)}
+                  </option>
+                ))}
+              </select>
+              <button type="button" onClick={() => handleAssign(privateCode, true)} disabled={busy !== null} className={secondary}>
+                Liberar
+              </button>
+            </div>
+          )}
         </div>
       </ViewCard>
 

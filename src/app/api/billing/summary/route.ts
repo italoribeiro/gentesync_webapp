@@ -5,7 +5,7 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    28/11/2026
- * VERSÃO:  2.1.0
+ * VERSÃO:  2.2.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Alimenta a tela `/billing`: catálogo de planos do módulo (o usuário escolhe), plano atual da
@@ -22,6 +22,7 @@
  * - [28/11/2026] v2.0.0: Devolve o catálogo de planos (escolha do usuário), o plano atual e a
  *   sugestão pela faixa declarada, no lugar do plano único.
  * - [30/11/2026] v2.1.0: Informa cortesia (`courtesyUntil`) e desconto em vigor ou agendado (`discount`).
+ * - [01/12/2026] v2.2.0: `plans` = cartões da vitrine (públicos + privados liberados, com campanha).
  * =========================================================================================
  */
 
@@ -30,11 +31,12 @@ import { getActiveOrgContext } from "@/lib/supabase/server";
 import { guardErrorResponse, loadModuleAccess } from "@/lib/subscription-guard";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { hasPermission } from "@/lib/rbac";
-import { listPlanOptions, suggestPlanForOrganization } from "@/lib/billing/plans";
+import { getPlanById, suggestPlanForOrganization } from "@/lib/billing/plans";
+import { loadPlanCardsFor } from "@/lib/billing/public-catalog";
 import { MODULE_SLUGS } from "@/modules/billing/module-access";
 import { io } from "next/cache";
 import { loadDiscountRules } from "@/lib/billing/pricing-sync";
-import { activeDiscountOn } from "@/modules/billing/pricing";
+import { bestDiscountOn } from "@/modules/billing/pricing";
 import { dateInSaoPaulo } from "@/modules/billing/asaas-mapping";
 
 /**
@@ -48,7 +50,7 @@ export async function GET() {
 
     const [access, plans, suggestion, subscriptionResult, chargesResult] = await Promise.all([
       loadModuleAccess(ctx.organizationId, moduleSlug),
-      listPlanOptions(admin, moduleSlug),
+      loadPlanCardsFor(ctx.organizationId),
       suggestPlanForOrganization(admin, ctx.organizationId, moduleSlug),
       admin
         .from("module_subscriptions")
@@ -77,11 +79,13 @@ export async function GET() {
       subscription?.courtesy_until && new Date(subscription.courtesy_until).getTime() > now.getTime()
         ? (subscription.courtesy_until as string)
         : null;
+    // O plano atual pode estar fora da vitrine (inativo, arquivado ou privado não liberado).
+    const currentPlan = subscription?.plan_id ? await getPlanById(admin, subscription.plan_id) : null;
     const rules = await loadDiscountRules(admin, ctx.organizationId, moduleSlug);
-    const discount = activeDiscountOn(rules, today) ?? rules.find((rule) => rule.startsOn > today) ?? null;
-    const currentPlan = subscription?.plan_id
-      ? plans.find((plan) => plan.id === subscription.plan_id) ?? null
-      : null;
+    const discount =
+      bestDiscountOn(currentPlan?.priceCents ?? 0, rules, today) ??
+      rules.filter((rule) => rule.startsOn > today).sort((a, b) => a.startsOn.localeCompare(b.startsOn))[0] ??
+      null;
 
     return NextResponse.json({
       moduleSlug,
@@ -90,13 +94,7 @@ export async function GET() {
       rangeLabel: suggestion.rangeLabel,
       suggestedPlanCode: suggestion.suggestedCode,
       currentPlanCode: currentPlan?.code ?? null,
-      plans: plans.map((plan) => ({
-        code: plan.code,
-        name: plan.name,
-        priceCents: plan.priceCents,
-        maxLives: plan.maxLives,
-        checkoutEnabled: plan.checkoutEnabled,
-      })),
+      plans,
       subscription: subscription
         ? {
             status: subscription.status,
@@ -112,6 +110,7 @@ export async function GET() {
             kind: discount.kind,
             percentOff: discount.percentOff,
             amountOffCents: discount.amountOffCents,
+            priceCents: discount.priceCents ?? null,
             startsOn: discount.startsOn,
             endsOn: discount.endsOn,
           }

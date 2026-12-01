@@ -170,12 +170,14 @@ export async function createDiscount(
   const endsOn = input.months ? addMonthsToDate(startsOn, input.months) : null;
   const client = createAdminClient();
 
-  // Encerra descontos que ainda valeriam a partir do início do novo.
+  // Encerra descontos do ADMIN que ainda valeriam a partir do início do novo (campanha e cupom
+  // ficam: na mesma data vale só o maior).
   const { data: existing, error: existingError } = await client
     .from("subscription_discounts")
     .select("id, starts_on, ends_on")
     .eq("organization_id", organizationId)
-    .eq("module_slug", MODULE);
+    .eq("module_slug", MODULE)
+    .eq("source", "admin");
   if (existingError) throw existingError;
 
   for (const rule of existing ?? []) {

@@ -163,18 +163,23 @@ export function courtesyNotice(courtesyUntil: string): string {
  * Aviso de desconto para o cliente.
  */
 export function discountNotice(discount: {
-  kind: "percent" | "fixed";
+  kind: "percent" | "fixed" | "price";
   percentOff: number | null;
   amountOffCents: number | null;
+  priceCents?: number | null;
   startsOn: string;
   endsOn: string | null;
 }): string {
+  const money = (cents: number) => (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
   const value =
     discount.kind === "percent"
       ? `${(discount.percentOff ?? 0).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%`
-      : ((discount.amountOffCents ?? 0) / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+      : money(discount.amountOffCents ?? 0);
   const period = discount.endsOn
     ? `nas cobranças com vencimento de ${brDate(discount.startsOn)} a ${brDate(dayBefore(discount.endsOn))}`
     : `nas cobranças com vencimento a partir de ${brDate(discount.startsOn)}`;
+  if (discount.kind === "price") {
+    return `Preço promocional de ${money(discount.priceCents ?? 0)} ${period}. O valor de cada fatura já vem com a promoção.`;
+  }
   return `Desconto de ${value} ${period}. O valor de cada fatura já vem com o desconto.`;
 }

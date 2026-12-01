@@ -100,7 +100,7 @@ export async function startCheckout(
   };
 
   // 1. Plano escolhido (validado no servidor).
-  const plan = await getPlanByCode(admin, moduleSlug, planCode);
+  const plan = await getPlanByCode(admin, moduleSlug, planCode, ctx.organizationId);
 
   if (!plan) {
     throw new BillingError("O plano escolhido não está disponível.", 422);

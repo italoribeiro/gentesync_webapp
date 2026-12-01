@@ -156,7 +156,7 @@ export default function AdminClientDetailPage({ params }: { params: Promise<{ id
           </div>
 
           <ClientCommercialPanel
-            key={`${data.commercial.discounts.length}-${data.commercial.courtesyUntil}-${data.commercial.freeLoadRound}`}
+            key={`${data.commercial.discounts.length}-${data.commercial.courtesyUntil}-${data.commercial.freeLoadRound}-${data.commercial.assignedPlans.length}`}
             clientId={id}
             commercial={data.commercial}
             onChanged={(message) => {

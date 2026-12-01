@@ -3,84 +3,48 @@
 /**
  * =========================================================================================
  * ARQUIVO: src/app/admin/(painel)/plans/page.tsx
- * CAMADA:  Presentation / Painel de Administração (Planos e Preços)
+ * CAMADA:  Presentation / Painel de Administração (Planos e Promoções)
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    29/11/2026
- * VERSÃO:  1.0.0
+ * VERSÃO:  2.0.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
- * Edição dos planos do módulo Coparticipação. O novo preço vale para as assinaturas novas e para
- * as atuais a partir do próximo ciclo; a tela mostra o relatório da propagação (assinaturas e
- * cobranças alteradas, negociadas mantidas, falhas). Limite de vidas maior readmite linhas
- * "Fora do plano". Tudo auditado.
+ * Gestão da oferta do módulo Coparticipação em abas: Planos (cadastro completo). As abas de
+ * Campanhas e Cupons entram nas próximas etapas. Cada aba é um componente próprio.
  *
  * CORRELAÇÕES ARQUITETURAIS:
- * - Depende de: `services/admin.service.ts`, `components/PlanEditor.tsx`
+ * - Depende de: `components/PlansTab.tsx`, `components/segmented-control.tsx`
  *
  * CHANGELOG:
- * - [29/11/2026] v1.0.0: Criação.
+ * - [29/11/2026] v1.0.0: Criação (edição dos planos fixos).
+ * - [01/12/2026] v2.0.0: Planos dinâmicos (tabela compacta, painel lateral, prévia da vitrine).
  * =========================================================================================
  */
 
 import { useState } from "react";
-import { AlertBanner } from "@/components/alert-banner";
 import { PageHeader } from "@/components/page-header";
-import { fetchAdminPlans, saveAdminPlan } from "@/services/admin.service";
-import { useAdminData } from "../use-admin-data";
-import { PlanEditor, type PlanChanges } from "./components/PlanEditor";
+import { SegmentedControl } from "@/components/segmented-control";
+import { PlansTab } from "./components/PlansTab";
+
+type Tab = "plans";
 
 export default function AdminPlansPage() {
-  const { data, error, loading, reload } = useAdminData(fetchAdminPlans);
-  const [savingCode, setSavingCode] = useState<string | null>(null);
-  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
-
-  async function handleSave(code: string, changes: PlanChanges, reason: string) {
-    setSavingCode(code);
-    setNotice(null);
-    try {
-      const { priceReport } = await saveAdminPlan(code, changes, reason);
-      const parts = ["Plano salvo."];
-      if (priceReport) {
-        parts.push(
-          `${priceReport.updatedSubscriptions} assinatura(s) com o novo preço a partir do próximo ciclo`,
-          `${priceReport.updatedCharges} cobrança(s) já gerada(s) do próximo ciclo ajustada(s)`,
-          `${priceReport.manualSubscriptions} manual(is) sem cobrança`
-        );
-        if (priceReport.failures.length > 0) {
-          parts.push(`${priceReport.failures.length} falha(s): ${priceReport.failures.map((f) => f.message).join("; ")}`);
-        }
-      }
-      setNotice({ ok: !priceReport || priceReport.failures.length === 0, text: parts.join(" · ") });
-      reload();
-    } catch (err) {
-      setNotice({ ok: false, text: err instanceof Error ? err.message : "Falha ao salvar o plano." });
-    } finally {
-      setSavingCode(null);
-    }
-  }
+  const [tab, setTab] = useState<Tab>("plans");
 
   return (
-    <div className="max-w-5xl space-y-6">
+    <div className="max-w-7xl space-y-6">
       <PageHeader
-        title="Planos e preços"
-        description="Módulo Coparticipação. Preço novo vale para as assinaturas atuais a partir do próximo ciclo."
+        title="Planos e promoções"
+        description="Módulo Coparticipação: planos à venda, vitrine e ofertas."
       />
-
-      {error && <AlertBanner variant="error">{error}</AlertBanner>}
-      {notice && <AlertBanner variant={notice.ok ? "success" : "warning"}>{notice.text}</AlertBanner>}
-      {loading && !data && <p className="text-sm text-slate-500">Carregando...</p>}
-
-      <div className="space-y-4">
-        {(data ?? []).map((plan) => (
-          <PlanEditor
-            key={`${plan.code}-${plan.priceCents}-${plan.maxLives}-${plan.name}-${plan.isActive}-${plan.checkoutEnabled}`}
-            plan={plan}
-            saving={savingCode === plan.code}
-            onSave={(changes, reason) => handleSave(plan.code, changes, reason)}
-          />
-        ))}
-      </div>
+      <SegmentedControl<Tab>
+        ariaLabel="Seções"
+        value={tab}
+        onChange={setTab}
+        options={[{ value: "plans", label: "Planos" }]}
+      />
+      {tab === "plans" && <PlansTab />}
     </div>
   );
 }

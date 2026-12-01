@@ -81,7 +81,7 @@ export function eventPresentation(event: {
 export const ADMIN_NAV = [
   { href: "/admin", label: "Visão geral" },
   { href: "/admin/clients", label: "Clientes" },
-  { href: "/admin/plans", label: "Planos e preços" },
+  { href: "/admin/plans", label: "Planos e promoções" },
   { href: "/admin/settings", label: "Parâmetros" },
   { href: "/admin/billing", label: "Controle do Asaas" },
   { href: "/admin/security", label: "Autenticadores" },
@@ -114,10 +114,14 @@ export function formatCnpj(value: string | null | undefined): string {
 
 /** Descrição curta do valor do desconto ("20%" ou "R$ 30,00"). */
 export function discountValueLabel(rule: {
-  kind: "percent" | "fixed";
+  kind: "percent" | "fixed" | "price";
   percentOff: number | null;
   amountOffCents: number | null;
+  priceCents?: number | null;
 }): string {
+  if (rule.kind === "price") {
+    return `por ${((rule.priceCents ?? 0) / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}`;
+  }
   if (rule.kind === "percent") {
     return `${(rule.percentOff ?? 0).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%`;
   }
@@ -138,4 +142,19 @@ const DISCOUNT_SITUATION: Record<string, Presentation> = {
 
 export function discountSituationPresentation(situation: string): Presentation {
   return DISCOUNT_SITUATION[situation] ?? { label: situation, tone: "neutral" };
+}
+/** Origem de um desconto da empresa. */
+export const DISCOUNT_SOURCE_LABEL: Record<string, string> = {
+  admin: "Painel",
+  campaign: "Campanha",
+  coupon: "Cupom",
+};
+const PLAN_SITUATION: Record<string, Presentation> = {
+  on_sale: { label: "À venda", tone: "success" },
+  inactive: { label: "Inativo", tone: "neutral" },
+  archived: { label: "Arquivado", tone: "warning" },
+};
+
+export function planSituationPresentation(situation: string): Presentation {
+  return PLAN_SITUATION[situation] ?? { label: situation, tone: "neutral" };
 }
