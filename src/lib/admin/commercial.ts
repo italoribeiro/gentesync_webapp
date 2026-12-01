@@ -44,7 +44,7 @@ import { readPlatformSetting } from "@/lib/billing/settings";
 import { syncSubscriptionPricing, type PricingSyncReport } from "@/lib/billing/pricing-sync";
 import { releaseOutOfPlanRowsSafely } from "@/lib/plan-usage";
 import { addDaysToDate, dateInSaoPaulo } from "@/modules/billing/asaas-mapping";
-import { chargesForNextCycle } from "@/modules/admin/price-change";
+import { chargesForNextCycle, paidThroughDateOf } from "@/modules/admin/price-change";
 import { addMonthsToDate, validateDiscount } from "@/modules/billing/pricing";
 import { MODULE_SLUGS } from "@/modules/billing/module-access";
 
@@ -158,7 +158,7 @@ export async function createDiscount(
       startsOn = openDues[0] ?? today;
     } else {
       // Próximo ciclo: primeira cobrança do próximo ciclo já gerada, ou o próximo vencimento.
-      const nextIds = new Set(chargesForNextCycle(payments));
+      const nextIds = new Set(chargesForNextCycle(payments, paidThroughDateOf(sub.current_period_end)));
       const nextDues = payments
         .filter((payment) => nextIds.has(payment.id) && payment.dueDate)
         .map((payment) => payment.dueDate as string)

@@ -216,7 +216,7 @@ src/
 scripts/register-asaas-webhook.mjs    # Provisionamento do webhook (idempotente; --apply)
 scripts/grant-platform-admin.mjs      # Concede/retira acesso ao /admin (ensaio por padrão; --create, --revoke, --apply)
 scripts/apply-migration.mjs           # Aplica migration pela Management API: ensaio por padrão, --apply para gravar
-supabase/migrations/001..011_*.sql    # Ver seção 6
+supabase/migrations/001..012_*.sql    # Ver seção 6
 vercel.json                           # Cron diário
 ```
 
@@ -231,6 +231,12 @@ vercel.json                           # Cron diário
   `trial_ends_at`, `create_tenant_for_user`) está dentro da 001.
 - `003_security_hardening.sql`: remove `authenticated_insert_organizations` e `authenticated_insert_own_membership`.
 - `004_billing_foundation.sql`: tabelas de billing, triggers de imutabilidade, RLS e `claim_free_load`.
+- `012_rls_staging_rm_by_role.sql` (**aplicada em 02/12/2026**): RLS por papel. `unimed_staging`: leitura para membro ativo,
+  escrita só para `owner`/`admin`/`operator` (`agent:execute`); `rm_connections`: leitura para membro ativo, escrita só para
+  `owner`/`admin` (`rm:configure`; antes um operador ou visualizador podia trocar o `host_url` e receber a senha do RM enviada
+  pelo servidor). Removida a política duplicada `members_all_unimed_staging`, que ignorava o prazo do modo suporte. Função
+  `user_organization_ids_with_role(text[])` (SECURITY DEFINER, respeita `support_expires_at`). Testada com usuários reais de
+  cada papel (28 verificações).
 - `011_plan_changes.sql` (**aplicada em 01/12/2026**): `billing_expected_charges.charge_kind` (`subscription` | `proration`;
   o índice único de competência vale só para `subscription`), `module_subscriptions.pending_plan_id`,
   `pending_plan_effective_on`, `cancel_requested_at`, `cancel_reason`; tabela `plan_changes` (histórico de trocas, com a
@@ -701,6 +707,13 @@ caracteres sem espaços e sem sequências simples.
   vidas atual: `P:2027-01-02` (limpo: os testes da Fase 3 usaram contratos `TESTE-LIM-*`, já estornados). Para testar a carga
   grátis, use uma empresa nova ou o reset (`gs_seed_test_org.js reset`). **O login e a senha estão com o usuário** (não os registre aqui). Telefones de teste seguem o
   padrão brasileiro `8599` + 7 dígitos.
+- **Estado em 02/12/2026 (empresa 1):** plano **até 500 vidas (R$ 399)**, assinatura `sub_7pwo962hmwy9fyyj` ativa; a cobrança
+  de janeiro `pay_0_n9ok5hv9vfxv5g` foi corrigida para R$ 399 e **recebida em dinheiro no sandbox**; período pago até
+  01/02/2027 (ciclo de vidas `P:2027-02-02`, vazio). **Testes de 02/12/2026:** carga grátis na empresa 2 (deixada como nova e
+  restaurada depois): 210 vidas, 50 admitidas no ciclo `FREE`, 160 "Fora do plano", estorno liberou tudo; readmissão por
+  webhook na empresa 1: 520 vidas, 500 no plano e 20 fora; o pagamento no sandbox chegou à produção pelo webhook e as 20 foram
+  readmitidas no ciclo novo em 9 s; planilha estornada. Scripts: `gs_e2e_free50.js`, `gs_make_limw.js`,
+  `gs_e2e_webhook_readmit.js`, `gs_rls_test.js`, `gs_nextcycle_test.cjs` (em `%TEMP%`).
 - **Organizações já existentes** (dados de teste do usuário): ativadas manualmente (`module_subscriptions` com
   `provider = 'manual'`); só uma tem `rm_connections` (RM em nuvem TOTVS).
 - **Scripts auxiliares** usados na sessão ficaram em `%TEMP%` (fora do git, podem ter sido apagados): seed/reset da empresa
@@ -816,7 +829,18 @@ caracteres sem espaços e sem sequências simples.
 3. **`xlsx` 0.18.5** tem CVEs conhecidas e não recebe correção no npm (`npm audit`: 1 vulnerabilidade alta).
 4. `README.md` está parcialmente desatualizado (estrutura de pastas e seções de billing/Asaas/menu).
 5. Migration `002` vazia e conteúdo duplicado na `001`; *drift* entre migrations e banco real (seção 6).
-6. `viewer` consegue escrever em `unimed_staging` direto pela API pública do Supabase (RLS permissiva). (`agent_runs` já não tem esse problema: só o servidor a acessa.)
+6. ~~`viewer` consegue escrever em `unimed_staging` direto pela API pública do Supabase~~ (**resolvido em 02/12/2026**, migration
+   012, junto com `rm_connections`). Restante: quem pode escrever (owner/admin/operator) ainda poderia, pela API pública,
+   inserir linhas sem passar pelo limite de vidas; fechar isso exige mover as gravações do agente para o servidor
+   (`service_role`), como já é em `agent_runs`.
+18. **Carga grátis extra não vale para assinatura cancelada:** em `evaluateModuleAccess`, `canceled` com período vencido dá
+    `blocked` antes da regra da carga grátis, então "Liberar carga grátis extra" no painel não tem efeito para ex-clientes
+    (achado em 02/12/2026; decidir com o usuário se deve valer).
+19. ~~Cobrança do próximo ciclo não reconhecida em assinatura reativada~~ (**resolvido em 02/12/2026**): `chargesForNextCycle`
+    exigia um pagamento confirmado na MESMA assinatura do Asaas; na reativação o período pago vem da anterior, então upgrade,
+    reajuste, desconto "próximo ciclo" e campanha para clientes atuais não chegavam à mensalidade já gerada (a empresa de teste
+    1 ficou com janeiro em R$ 199 no plano de R$ 399). Agora, sem pagamento confirmado, vale o fim do período pago
+    (`paidThroughDateOf(current_period_end)`), em `pricing-sync`, `admin/commercial` e `admin/campaigns`.
 7. `audit_logs` só é gravado pela rota de equipe; onboarding e billing não registram nele.
 8. Colunas legadas em `organizations` (`plan`, `subscription_status`, `trial_ends_at`) e em `unimed_staging`.
 9. Faixa de funcionários autodeclarada (possível subdeclaração para pagar menos); futura conferência com `PFUNC` do RM.
@@ -854,8 +878,10 @@ caracteres sem espaços e sem sequências simples.
    sem prazo) aplicado em `contracted_price_cents` + valor da assinatura no Asaas; cortesia = ativação manual sem cobrança.
    Também: trocar o plano de um cliente (reaproveitar a Fase 4) e carga grátis extra. Migration em ensaio antes; Build Gate.
 2. **O Italo cadastra o autenticador dele** em "Autenticadores" (o usuário abre a tela com o próprio código).
-2. **Testar a carga grátis com limite** (empresa nova ou reset da empresa de teste): planilha com mais de 50 vidas.
-4. Testar a readmissão "Fora do plano" disparada por pagamento real (webhook), não só por estorno.5. **Webhook duplicado do Italo** (`/api/webhook/payments/asaas`, 404): remover ou criar a rota.
+2. ~~Testar a carga grátis com limite~~ e ~~a readmissão "Fora do plano" por pagamento real (webhook)~~: **feitos em
+   02/12/2026** (seção 11). Falta só conferir, perto de 01/02/2027, se o Asaas gerou sozinho a cobrança de fevereiro da
+   empresa 1 (`sub_7pwo962hmwy9fyyj`, valor R$ 399).
+4. 5. **Webhook duplicado do Italo** (`/api/webhook/payments/asaas`, 404): remover ou criar a rota.
 6. Preços reais; Pix Automático (estudar); lint pré-existente (item 2 do backlog); atualizar o `README.md`; revogar o
    `SUPABASE_ACCESS_TOKEN`.
 7. Seguir o `ROADMAP.md`: tela de administrador de billing, política de estorno, Asaas de produção, LGPD (Sprint 2),
@@ -895,6 +921,9 @@ Documentação do legado: `C:\git_gentesync\gentesync\CONTEXTO_PROJETO.md` (WAR 
 ---
 
 ## 19. Changelog do contexto
+
+- **2026-12-02 (segurança e testes)** - Migration 012 (RLS por papel em `unimed_staging` e `rm_connections`); correção da
+  cobrança do próximo ciclo em assinatura reativada; testes da carga grátis com 50 vidas e da readmissão por webhook real.
 
 - **2026-12-02 (Fase 7 A)** - Fase 4 enviada (`c763e56`). "Plano & Assinatura" no menu do proprietário, card "Seu plano" com
   vidas do ciclo, "Alterar plano" e atalho de upgrade; decisões da Etapa B (retenção, pausa, aviso ao admin) registradas.

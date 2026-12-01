@@ -46,7 +46,7 @@ import {
 } from "@/lib/billing/asaas/subscriptions";
 import { deleteAsaasPayment } from "@/lib/billing/asaas/payments";
 import { centsToReais, dateInSaoPaulo, reaisToCents } from "@/modules/billing/asaas-mapping";
-import { chargesForNextCycle } from "@/modules/admin/price-change";
+import { chargesForNextCycle, paidThroughDateOf } from "@/modules/admin/price-change";
 import {
   courtesyCovers,
   MIN_CHARGE_CENTS,
@@ -73,6 +73,7 @@ interface SubscriptionPricingRow {
   courtesy_until: string | null;
   pending_plan_id: string | null;
   pending_plan_effective_on: string | null;
+  current_period_end: string | null;
 }
 
 const OPEN = new Set(["PENDING", "OVERDUE"]);
@@ -136,7 +137,7 @@ export async function syncSubscriptionPricing(
 
   const { data: sub, error } = await admin
     .from("module_subscriptions")
-    .select("id, organization_id, module_slug, plan_id, provider, external_subscription_id, contracted_price_cents, courtesy_until, pending_plan_id, pending_plan_effective_on")
+    .select("id, organization_id, module_slug, plan_id, provider, external_subscription_id, contracted_price_cents, courtesy_until, pending_plan_id, pending_plan_effective_on, current_period_end")
     .eq("organization_id", organizationId)
     .eq("module_slug", moduleSlug)
     .maybeSingle();
@@ -226,7 +227,7 @@ export async function syncSubscriptionPricing(
   }
 
   // 2. Cobranças já geradas: valor pela data de vencimento.
-  const targets = new Set(chargesForNextCycle(payments));
+  const targets = new Set(chargesForNextCycle(payments, paidThroughDateOf(row.current_period_end)));
   if (options.includeOpenCharges) {
     for (const payment of payments) {
       if (payment.status && OPEN.has(payment.status)) targets.add(payment.id);

@@ -37,7 +37,7 @@ import { ASAAS_PROVIDER, type AsaasCallContext } from "@/lib/billing/asaas/clien
 import { getAsaasSubscription, listAsaasSubscriptionPayments } from "@/lib/billing/asaas/subscriptions";
 import { syncSubscriptionPricing } from "@/lib/billing/pricing-sync";
 import { revalidatePlanCatalog } from "@/lib/billing/public-catalog";
-import { chargesForNextCycle } from "@/modules/admin/price-change";
+import { chargesForNextCycle, paidThroughDateOf } from "@/modules/admin/price-change";
 import { addMonthsToDate, validateDiscount, type DiscountKind } from "@/modules/billing/pricing";
 import { dateInSaoPaulo } from "@/modules/billing/asaas-mapping";
 import { MODULE_SLUGS } from "@/modules/billing/module-access";
@@ -140,7 +140,7 @@ async function applyToExisting(admin: PlatformAdminContext, campaign: { id: stri
   const client = createAdminClient();
   const { data: subs, error } = await client
     .from("module_subscriptions")
-    .select("organization_id, provider, external_subscription_id, plan_id")
+    .select("organization_id, provider, external_subscription_id, plan_id, current_period_end")
     .eq("module_slug", MODULE)
     .in("status", ["active", "past_due"])
     .in("plan_id", planIds);
@@ -161,7 +161,7 @@ async function applyToExisting(admin: PlatformAdminContext, campaign: { id: stri
         listAsaasSubscriptionPayments(ctx, sub.external_subscription_id as string),
       ]);
       const payments = (listed.data.data ?? []).filter((payment) => !payment.deleted);
-      const nextIds = new Set(chargesForNextCycle(payments));
+      const nextIds = new Set(chargesForNextCycle(payments, paidThroughDateOf(sub.current_period_end as string | null)));
       const nextDue = payments
         .filter((payment) => nextIds.has(payment.id) && payment.dueDate)
         .map((payment) => payment.dueDate as string)
