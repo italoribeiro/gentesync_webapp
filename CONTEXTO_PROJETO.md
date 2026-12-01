@@ -234,8 +234,7 @@ vercel.json                           # Cron diário
   (não desfaz a política da 008).
 - `003_security_hardening.sql`: remove `authenticated_insert_organizations` e `authenticated_insert_own_membership`.
 - `004_billing_foundation.sql`: tabelas de billing, triggers de imutabilidade, RLS e `claim_free_load`.
-- `013_staging_server_only_writes.sql` (**criada em 02/12/2026; aplicar DEPOIS do deploy do commit "staging gravado só pelo
-  servidor"**): o usuário só lê `unimed_staging`; remove as políticas de escrita da 012 e as permissões de
+- `013_staging_server_only_writes.sql` (**aplicada em 02/12/2026, depois do deploy de `5c9e280`; testada na produção**): o usuário só lê `unimed_staging`; remove as políticas de escrita da 012 e as permissões de
   insert/update/delete e da sequência. Todas as gravações passam pelas rotas `/api/agents/unimed/*` com a `service_role`
   (`stagingDb = createAdminClient()`, sempre filtrando `organization_id`), depois de `guardAgentOperation` (permissão,
   acesso ao módulo) e do limite de vidas no upload.
