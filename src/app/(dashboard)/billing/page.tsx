@@ -7,7 +7,7 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    28/11/2026
- * VERSÃO:  5.0.0
+ * VERSÃO:  5.1.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Orquestra a tela de cobrança do módulo Coparticipação: carrega o resumo, dispara o checkout
@@ -28,6 +28,7 @@
  * - [01/12/2026] v4.3.0: Cupom na primeira assinatura (`CouponField`); links `?plano=` e `?cupom=`.
  * - [01/12/2026] v5.0.0: Troca de plano (`PlanChangeConfirm`), downgrade agendado, diferença em aberto,
  *   cancelamento (`CancelSubscriptionCard`) e reativação.
+ * - [02/12/2026] v5.1.0: Card "Seu plano" (`CurrentPlanCard`): vidas do ciclo, "Alterar plano" e atalho de upgrade.
  * =========================================================================================
  */
 
@@ -64,6 +65,8 @@ import { formatCurrencyFromCents } from "@/services/dashboard.service";
 import { CancelSubscriptionCard } from "./components/CancelSubscriptionCard";
 import { PlanChangeConfirm } from "./components/PlanChangeConfirm";
 import { CouponField } from "./components/CouponField";
+import { CurrentPlanCard } from "./components/CurrentPlanCard";
+import { nextPlanUp } from "@/modules/billing/plan-usage-view";
 
 export default function BillingPage() {
   const [summary, setSummary] = useState<BillingSummary | null>(null);
@@ -158,13 +161,14 @@ export default function BillingPage() {
     }
   }
 
-  /** Assinatura em vigor: mostra a prévia da troca para o plano escolhido. */
-  async function handlePreviewChange() {
-    if (!selectedCode) return;
+  /** Assinatura em vigor: mostra a prévia da troca para o plano escolhido (ou o informado). */
+  async function handlePreviewChange(code: string | null = selectedCode) {
+    if (!code) return;
     setChanging(true);
     setError(null);
     try {
-      setChangePreview(await previewPlanChange(selectedCode));
+      setChangePreview(await previewPlanChange(code));
+      document.getElementById("troca-plano")?.scrollIntoView({ behavior: "smooth", block: "start" });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Falha ao calcular a troca.");
     } finally {
@@ -231,6 +235,18 @@ export default function BillingPage() {
   const brDate = (iso: string | null | undefined) =>
     iso ? new Date(iso).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }) : null;
   const dayLabel = (date: string | null | undefined) => (date ? date.split("-").reverse().join("/") : null);
+
+  // Card "Seu plano": assinatura com plano e acesso em vigor (inclui cancelada até o fim do período).
+  const showCurrentPlan = Boolean(summary.currentPlan) && isActive;
+  const upgradePlan = summary.currentPlan
+    ? nextPlanUp(summary.plans, summary.currentPlan.code, summary.usage ? summary.usage.limit : summary.currentPlan.maxLives)
+    : null;
+
+  /** Atalho de upgrade do card: seleciona o plano e abre a confirmação. */
+  function handleUpgrade(code: string) {
+    handleSelectPlan(code);
+    void handlePreviewChange(code);
+  }
 
   const hint = isActive
     ? "Sua assinatura está em vigor."
@@ -323,10 +339,26 @@ export default function BillingPage() {
         </AlertBanner>
       )}
 
+      {showCurrentPlan && summary.currentPlan && (
+        <CurrentPlanCard
+          plan={summary.currentPlan}
+          usage={summary.usage}
+          nextDueLabel={summary.cancellation ? null : brDate(summary.subscription?.currentPeriodEnd)}
+          upgradePlan={upgradePlan}
+          canChange={canChangePlan}
+          busy={changing}
+          onChangePlan={() =>
+            document.getElementById("planos")?.scrollIntoView({ behavior: "smooth", block: "start" })
+          }
+          onUpgrade={handleUpgrade}
+        />
+      )}
+
       {showPaymentPanel && (
         <PaymentPanel key={`${summary.currentPlanCode ?? ""}|${checkoutCount}`} />
       )}
 
+      <div id="troca-plano" className="scroll-mt-6" />
       {changePreview && (
         <PlanChangeConfirm
           preview={changePreview}
@@ -345,6 +377,7 @@ export default function BillingPage() {
         />
       )}
 
+      <div id="planos" className="scroll-mt-6">
       <PlanSelector
         plans={summary.plans}
         selectedCode={selectedCode}
@@ -378,8 +411,9 @@ export default function BillingPage() {
             />
           ) : null
         }
-        onCheckout={canChangePlan ? handlePreviewChange : handleCheckout}
+        onCheckout={canChangePlan ? () => handlePreviewChange() : handleCheckout}
       />
+      </div>
 
       {summary.charges.length > 0 && <ChargesTable charges={summary.charges} />}
 

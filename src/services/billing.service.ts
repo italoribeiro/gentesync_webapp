@@ -56,6 +56,16 @@ export interface BillingSummary {
   suggestedPlanCode: string | null;
   /** Plano da assinatura atual (nulo quando ainda não há assinatura). */
   currentPlanCode: string | null;
+  /** Plano da assinatura (pode estar fora da vitrine); preço contratado. */
+  currentPlan: { code: string; name: string; priceCents: number; maxLives: number | null } | null;
+  /** Vidas do ciclo vigente; nulo com o módulo bloqueado. */
+  usage: {
+    used: number;
+    limit: number | null;
+    source: "free" | "plan" | "unlimited";
+    /** Vidas aguardando com status "Fora do plano". */
+    outOfPlanLives: number;
+  } | null;
   plans: BillingPlanOption[];
   subscription: {
     status: string;

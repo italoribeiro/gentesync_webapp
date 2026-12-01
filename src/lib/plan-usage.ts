@@ -5,7 +5,7 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    29/11/2026
- * VERSÃO:  1.1.0
+ * VERSÃO:  1.2.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Aplica o limite de vidas do plano (`plans.max_lives`) ao agente Unimed:
@@ -15,7 +15,8 @@
  * - `planUploadAllocation` + `recordAdmittedLives`: no upload, decide quais linhas entram (ordem da
  *   planilha) e grava as vidas admitidas em `plan_usage_lives`.
  * - `releaseLivesOfReference`: no estorno de uma fatura, libera as vidas dela.
- * - `countLivesInCycle`: limite e vidas usadas no ciclo (painel de administração).
+ * - `countLivesInCycle`: limite e vidas usadas no ciclo (painel de administração e `/billing`).
+ * - `countOutOfPlanLives`: vidas distintas aguardando com status "Fora do plano".
  * - `releaseOutOfPlanRows`: readmite linhas "Fora do plano" (9 → 1) quando o limite permite (após
  *   pagamento, troca de plano ou novo ciclo). Chamada no upload e quando a assinatura muda.
  * Acesso somente pela `service_role`, sempre filtrando pela organização informada.
@@ -32,6 +33,7 @@
  * - [29/11/2026] v1.0.0: Criação.
  * - [30/11/2026] v1.1.0: Cortesia (plano da cortesia, ciclo mensal) e carga grátis extra (rodada e
  *   limite próprios).
+ * - [02/12/2026] v1.2.0: `countOutOfPlanLives` (card "Seu plano" e convite ao upgrade).
  * =========================================================================================
  */
 
@@ -168,6 +170,30 @@ export async function countLivesInCycle(
   if (!policy) return { policy: null, used: 0 };
   const counted = await loadCountedLives(createAdminClient(), organizationId, moduleSlug, policy.cycleKey);
   return { policy, used: counted.size };
+}
+
+/**
+ * Vidas distintas aguardando com status "Fora do plano" (incentivo ao upgrade na tela `/billing`).
+ */
+export async function countOutOfPlanLives(organizationId: string): Promise<number> {
+  const admin = createAdminClient();
+  const lives = new Set<string>();
+
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data, error } = await admin
+      .from("unimed_staging")
+      .select("id, num_contrato, cpf_titular, nome_usou, nome_titular")
+      .eq("organization_id", organizationId)
+      .eq("status_integracao", STATUS_OUT_OF_PLAN)
+      .order("id")
+      .range(from, from + PAGE_SIZE - 1);
+
+    if (error) throw error;
+    for (const row of (data ?? []) as OutOfPlanRow[]) lives.add(lifeKey(row));
+    if (!data || data.length < PAGE_SIZE) break;
+  }
+
+  return lives.size;
 }
 
 export interface UploadAllocation {

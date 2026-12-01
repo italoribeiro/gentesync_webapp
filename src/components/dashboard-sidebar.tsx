@@ -7,7 +7,7 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    25/11/2026
- * VERSÃO:  1.4.0
+ * VERSÃO:  1.5.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Renderiza o menu lateral retrátil multi-tenant com controle de visibilidade RBAC e
@@ -28,6 +28,7 @@
  *   cadeado (independem de assinatura).
  * - [28/11/2026] v1.4.0: Refatorado em widgets (`SidebarModuleGroup` e `SidebarNavLink`); este arquivo
  *   ficou só com a composição do menu, o rodapé e o logout.
+ * - [02/12/2026] v1.5.0: Item "Plano & Assinatura" (`/billing`) para o proprietário.
  * =========================================================================================
  */
 
@@ -55,6 +56,8 @@ interface DashboardSidebarProps {
   roleLabel: string;
   canConfigureRm: boolean;
   canManageTeam: boolean;
+  /** Proprietário: vê "Plano & Assinatura" (troca de plano, pagamento e cancelamento). */
+  canManageBilling: boolean;
   /** Slugs dos módulos com cadeado (carga grátis consumida, vencido ou cancelado). */
   lockedModules: string[];
 }
@@ -65,6 +68,7 @@ export function DashboardSidebar({
   roleLabel,
   canConfigureRm,
   canManageTeam,
+  canManageBilling,
   lockedModules,
 }: DashboardSidebarProps) {
   const router = useRouter();
@@ -146,7 +150,7 @@ export function DashboardSidebar({
         </nav>
 
         {/* Administração (RBAC): Conexão RM e Equipe nunca são bloqueadas por assinatura */}
-        {(canConfigureRm || canManageTeam) && (
+        {(canConfigureRm || canManageTeam || canManageBilling) && (
           <>
             {!collapsed && (
               <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 px-3 mb-2">
@@ -171,6 +175,17 @@ export function DashboardSidebar({
                   title="Equipe e Usuários"
                   icon={Users}
                   iconClassName="text-violet-400"
+                  collapsed={collapsed}
+                />
+              )}
+
+              {canManageBilling && (
+                <SidebarNavLink
+                  href="/billing"
+                  label="Plano & Assinatura"
+                  title="Plano e Assinatura (alterar plano, pagamentos)"
+                  icon={CreditCard}
+                  iconClassName="text-amber-400"
                   collapsed={collapsed}
                 />
               )}

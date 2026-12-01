@@ -59,6 +59,8 @@ export interface PlanCardView {
   description: string | null;
   features: string[];
   livesLabel: string;
+  /** Limite de vidas do ciclo; `null` = sem limite. */
+  maxLives: number | null;
   priceCents: number;
   checkoutEnabled: boolean;
   highlightLabel: string | null;
@@ -138,6 +140,7 @@ export function buildPlanCards(
       description: plan.description,
       features: plan.features,
       livesLabel: livesLabelOf(plan.maxLives),
+      maxLives: plan.maxLives,
       priceCents: plan.priceCents,
       checkoutEnabled: plan.checkoutEnabled,
       highlightLabel: plan.highlightLabel,

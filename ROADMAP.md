@@ -56,7 +56,9 @@
 - [x] **Fase 5 E**: desconto por cliente, cortesia, carga grátis extra
 - [x] **Fase 6 — planos dinâmicos, campanhas e cupons** (CRUD de planos, público/privado, vitrine reutilizável para a home, campanhas por período e público, cupons na primeira assinatura)
 - [x] **Fase 4 — troca de plano e cancelamento** (upgrade com diferença proporcional, downgrade agendado, troca pelo admin em 3 modos, cancelamento no fim do período, reativação)
-- [ ] **Fluxo de retenção no cancelamento** (ofertas para o cliente ficar; a definir com o Italo)
+- [x] **Fase 7 A - "Plano & Assinatura" no menu e card "Seu plano"** (vidas do ciclo, alterar plano, atalho de upgrade)
+- [ ] **Fase 7 B - downgrade com atrito e retenção no cancelamento** (etapas, ofertas configuráveis no admin, pausa com prazo nos parâmetros, aviso ao admin por e-mail e no painel)
+- [ ] Desconto de incentivo ao upgrade (adiado pelo usuário)
 - [ ] ~~Fase 5 (escopo original)~~: administradores com MFA, parâmetros, planos e preços (valem para as assinaturas atuais no próximo ciclo), clientes, controle do Asaas, entrar no cliente (acesso de suporte temporário, com registro), descontos por cliente e cortesia
 - [x] **Fase 4 — upgrade (diferença proporcional) e downgrade (próximo ciclo)**
 - [ ] **Pix Automático** (estudo)

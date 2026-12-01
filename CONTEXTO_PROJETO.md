@@ -14,8 +14,8 @@
 > como público: nunca escreva
 > pessoais ou dados reais de clientes.
 
-**Última atualização do contexto:** 01/12/2026. **Fases 1 a 6 concluídas** (a 4, troca de plano e cancelamento, por último).
-A Fase 4 está em commit local, ainda não enviado (perguntar antes do push). Veja "Onde o trabalho parou" (seção 2) e o
+**Última atualização do contexto:** 02/12/2026. **Fases 1 a 6 concluídas e enviadas** (a 4 foi para a `main` em `c763e56`).
+**Fase 7 (meu plano, upgrade e retenção) em andamento:** a Etapa A está em commit local, ainda não enviado (perguntar antes do push). Veja "Onde o trabalho parou" (seção 2) e o
 backlog no `ROADMAP.md`.
 
 ---
@@ -99,10 +99,17 @@ TypeScript (seção 18).
 | **Fase 5 E** — desconto, cortesia, carga grátis extra (migration 009, preço efetivo por vencimento) | ✅ Pronto, testado no sandbox (valores conferidos no Asaas) |
 | **Fase 6** — planos dinâmicos (CRUD, público/privado, destaque, vitrine reutilizável), campanhas e cupons | ✅ Pronto (3 etapas, commits locais), testado ponta a ponta com checkout real no sandbox |
 | **Fase 4** — upgrade (agora, com cobrança avulsa da diferença proporcional), downgrade agendado, troca pelo admin (3 modos), cancelamento no fim do período e reativação | ✅ Pronto, 37 verificações ponta a ponta no sandbox |
+| **Fase 7 A** - "Plano & Assinatura" no menu do proprietário, card "Seu plano" (vidas do ciclo, "Alterar plano", atalho de upgrade com convite perto do limite ou com vidas fora do plano) | ✅ Pronto, testado com sessão real e renderização |
+| **Fase 7 B** - downgrade com atrito leve e cancelamento em etapas com ofertas de retenção (configuráveis no admin), pausa da assinatura, aviso ao admin por e-mail e no painel | ⏳ Decidido, a fazer (seção 10) |
 | Teste de pagamento ponta a ponta | ✅ 29/11/2026: Pix pago no painel do sandbox; webhook `PAYMENT_RECEIVED` processado, cobrança `confirmed`, assinatura `active` e módulo liberado sozinho |
 | Preços reais, tela de administrador de billing, estorno/chargeback, Asaas produção, NFS-e, Pix Automático | ❌ Backlog |
 
 ### Onde o trabalho parou
+Em 02/12/2026 a Fase 4 foi enviada (`c763e56`, produção conferida) e ficou pronta a **Fase 7 Etapa A** (seção 10, "Fase 7"):
+o proprietário passa a ver "Plano & Assinatura" no menu e o card "Seu plano" no topo de `/billing`. **Commit local, ainda
+não enviado: perguntar antes do push.** Próximo: **Fase 7 Etapa B** (downgrade com atrito e retenção no cancelamento), com as
+decisões registradas na seção 10. O texto abaixo é o estado de 01/12/2026.
+
 Em 01/12/2026 ficou pronta a **Fase 4** (seção 10): troca de plano pelo cliente e pelo painel, cancelamento e reativação, com a
 migration 011. Validada com `tsc`, `eslint`, `next build` e 37 verificações ponta a ponta no sandbox. **Commit local, ainda não
 enviado à `main`: perguntar ao usuário antes do push.** Com as Fases 1 a 6 prontas, o próximo trabalho vem do backlog
@@ -593,10 +600,29 @@ continuam; **o cliente pode cancelar** (o fluxo de retenção será pensado depo
   desistência devolve (R$ 399); os 3 modos do admin; aplicação automática na data; cancelamento (assinatura removida no Asaas,
   acesso mantido) e reativação (nova assinatura).
 
-**Pendente na Fase 4:** fluxo de retenção no cancelamento (ofertas para o cliente ficar), a pensar com o Italo. Migration 007 (ou junto da 006): `module_subscriptions.pending_plan_id`,
-`pending_plan_effective_at`; `billing_expected_charges.charge_kind` (ex.: `subscription`, `proration`) e ajustar o índice único
-`uq_expected_charges_period` para incluir o tipo. Upgrade: cobrança avulsa da diferença proporcional + troca imediata do
-valor da assinatura no Asaas; downgrade: agenda para o próximo ciclo.
+**Fase 7 - meu plano, incentivo ao upgrade e retenção (02/12/2026).** Pedido do usuário: logado como proprietário, ele não
+achava onde mudar de plano (o menu só tinha Coparticipação e Administração; a troca exigia clicar em outro cartão da grade).
+Ele quer o **upgrade incentivado e simples** e o **downgrade/cancelamento possíveis, mas com certa "dificuldade"**.
+- **Etapa A ✅ (visibilidade e upgrade).** Item **"Plano & Assinatura"** (`/billing`) no grupo Administração do menu, só para
+  quem tem `billing:manage` (proprietário). Card **"Seu plano"** (`billing/components/CurrentPlanCard.tsx`) no topo de `/billing`
+  quando há plano com acesso em vigor: plano, valor contratado, próximo vencimento, barra de vidas do ciclo (verde; amarela a
+  partir de 80%; vermelha no limite), vidas aguardando "Fora do plano", botão **"Alterar plano"** (rola até a grade) e atalho
+  **"Fazer upgrade para X"** (abre direto a prévia `PlanChangeConfirm`). O convite fica em destaque quando há vidas fora do
+  plano ou uso a partir de 80%. Regras puras em `modules/billing/plan-usage-view.ts` (`usageLevel`, `usagePercent`,
+  `nextPlanUp` = menor plano contratável com mais vidas, `upgradeNudge`). `/api/billing/summary` ganhou `currentPlan` (pode
+  estar fora da vitrine; preço = `contracted_price_cents`) e `usage` (`countLivesInCycle` + `countOutOfPlanLives` em
+  `lib/plan-usage.ts`; `limit = null` = sem limite). `PlanCardView` ganhou `maxLives` (também na vitrine pública). O aviso de
+  limite do agente agora diz "Fazer upgrade". Testado: 14 verificações das regras puras, 6 de renderização (card e menu) e
+  sessão real (resumo da empresa 1, menu do proprietário, vitrine pública).
+- **Etapa B ⏳ (decisões do usuário, 02/12/2026).** Downgrade: planos menores recolhidos em "Ver planos menores", prévia do
+  impacto ("no último ciclo você teve N vidas; no plano X, M ficariam sem processamento") e caixa "Entendo que...". Cancelamento
+  em página própria (link discreto no rodapé de `/billing`), em etapas: motivo obrigatório (lista) → oferta conforme o motivo →
+  o que o cliente perde (números reais) → digitar "CANCELAR". **Ofertas de retenção configuráveis no admin**, numa área própria
+  "Ofertas para cancelamento" (ex.: preço → desconto X% por N meses, uma vez por ano; uso baixo → downgrade; problema técnico →
+  suporte). **Pausa da assinatura**: sim, com prazo máximo configurável na tabela de parâmetros (`billing_settings`). **Aviso ao
+  admin: por e-mail e no painel** (o projeto ainda não tem envio de e-mail; a Equipe cria usuários sem SMTP; será preciso um
+  provedor, ex.: Resend, com a chave na Vercel). **Desconto de incentivo ao upgrade: depois.** Cuidado combinado: atrito só por
+  informação e ofertas, sem esconder o caminho (Decreto 11.034/2022 e CDC pedem cancelamento simples).
 
 ### Checkout (`lib/billing/checkout.ts`)
 1. Valida o plano escolhido (`planCode`; inexistente ou sob consulta ⇒ 422; sem `planCode` ⇒ 400); 2. garante a linha em `module_subscriptions`; 3. se já existe assinatura no provedor: **devolve a fatura em aberto (pendente ou vencida)** se o plano for o mesmo (plano diferente: descarta e recria); se a assinatura ficou
@@ -821,13 +847,14 @@ caracteres sem espaços e sem sequências simples.
 
 ## 16. Próximos passos (em ordem)
 
-1. **Backlog** (Fases 1 a 6 prontas): preços reais; fluxo de retenção no cancelamento; Asaas de produção e NFS-e; estorno e
+1. **Fase 7 Etapa B** (seção 10): downgrade com atrito, cancelamento em etapas com ofertas de retenção, pausa, aviso ao admin
+   (e-mail + painel; definir o provedor de e-mail).
+2. **Backlog** (Fases 1 a 6 prontas): preços reais; Asaas de produção e NFS-e; estorno e
    chargeback; webhook duplicado do Italo; README. Itens antigos da subfase E (já feitos): desconto por cliente (% ou R$, N ciclos ou
    sem prazo) aplicado em `contracted_price_cents` + valor da assinatura no Asaas; cortesia = ativação manual sem cobrança.
    Também: trocar o plano de um cliente (reaproveitar a Fase 4) e carga grátis extra. Migration em ensaio antes; Build Gate.
 2. **O Italo cadastra o autenticador dele** em "Autenticadores" (o usuário abre a tela com o próprio código).
 2. **Testar a carga grátis com limite** (empresa nova ou reset da empresa de teste): planilha com mais de 50 vidas.
-3. **Fase 4** (upgrade proporcional/downgrade no próximo ciclo; seção 10).
 4. Testar a readmissão "Fora do plano" disparada por pagamento real (webhook), não só por estorno.5. **Webhook duplicado do Italo** (`/api/webhook/payments/asaas`, 404): remover ou criar a rota.
 6. Preços reais; Pix Automático (estudar); lint pré-existente (item 2 do backlog); atualizar o `README.md`; revogar o
    `SUPABASE_ACCESS_TOKEN`.
@@ -868,6 +895,9 @@ Documentação do legado: `C:\git_gentesync\gentesync\CONTEXTO_PROJETO.md` (WAR 
 ---
 
 ## 19. Changelog do contexto
+
+- **2026-12-02 (Fase 7 A)** - Fase 4 enviada (`c763e56`). "Plano & Assinatura" no menu do proprietário, card "Seu plano" com
+  vidas do ciclo, "Alterar plano" e atalho de upgrade; decisões da Etapa B (retenção, pausa, aviso ao admin) registradas.
 
 - **2026-12-01 (Fase 4)** — Troca de plano (upgrade com cobrança avulsa da diferença; downgrade agendado; 3 modos no painel),
   cancelamento no fim do período e reativação; migration 011.

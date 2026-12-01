@@ -5,7 +5,7 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    28/11/2026
- * VERSÃO:  2.3.0
+ * VERSÃO:  2.4.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Alimenta a tela `/billing`: catálogo de planos do módulo (o usuário escolhe), plano atual da
@@ -25,6 +25,7 @@
  * - [01/12/2026] v2.2.0: `plans` = cartões da vitrine (públicos + privados liberados, com campanha);
  *   `couponEligible` (cupom só na primeira assinatura).
  * - [01/12/2026] v2.3.0: `pendingPlanChange`, `openProration` e `cancellation` (troca de plano e cancelamento).
+ * - [02/12/2026] v2.4.0: `currentPlan` e `usage` (vidas do ciclo e fora do plano) para o card "Seu plano".
  * =========================================================================================
  */
 
@@ -42,6 +43,7 @@ import { io } from "next/cache";
 import { loadDiscountRules } from "@/lib/billing/pricing-sync";
 import { bestDiscountOn } from "@/modules/billing/pricing";
 import { dateInSaoPaulo } from "@/modules/billing/asaas-mapping";
+import { countLivesInCycle, countOutOfPlanLives } from "@/lib/plan-usage";
 
 /**
  * GET /api/billing/summary
@@ -90,6 +92,11 @@ export async function GET() {
     const currentPlan = subscription?.plan_id ? await getPlanById(admin, subscription.plan_id) : null;
     const pendingPlan = subscription?.pending_plan_id ? await getPlanById(admin, subscription.pending_plan_id) : null;
     const openProration = await loadOpenProration(admin, ctx.organizationId, moduleSlug);
+    // Uso de vidas do ciclo (card "Seu plano" e convite ao upgrade).
+    const [lives, outOfPlanLives] = await Promise.all([
+      countLivesInCycle(ctx.organizationId, moduleSlug),
+      countOutOfPlanLives(ctx.organizationId),
+    ]);
     const rules = await loadDiscountRules(admin, ctx.organizationId, moduleSlug);
     const discount =
       bestDiscountOn(currentPlan?.priceCents ?? 0, rules, today) ??
@@ -106,6 +113,17 @@ export async function GET() {
       rangeLabel: suggestion.rangeLabel,
       suggestedPlanCode: suggestion.suggestedCode,
       currentPlanCode: currentPlan?.code ?? null,
+      currentPlan: currentPlan
+        ? {
+            code: currentPlan.code,
+            name: currentPlan.name,
+            priceCents: (subscription?.contracted_price_cents as number | null) ?? currentPlan.priceCents,
+            maxLives: currentPlan.maxLives,
+          }
+        : null,
+      usage: lives.policy
+        ? { used: lives.used, limit: lives.policy.limit, source: lives.policy.source, outOfPlanLives }
+        : null,
       plans,
       subscription: subscription
         ? {

@@ -68,6 +68,7 @@ async function AuthenticatedDashboardShell({
   const roleMeta = getRoleMetadata(role);
   const canConfigureRm = hasPermission(role, "rm:configure");
   const canManageTeam = hasPermission(role, "team:manage");
+  const canManageBilling = hasPermission(role, "billing:manage");
 
   const orgName = membership.orgName ?? "Minha Organização";
   const moduleAccess = await Promise.all(
@@ -87,6 +88,7 @@ async function AuthenticatedDashboardShell({
         roleLabel={roleMeta.label}
         canConfigureRm={canConfigureRm}
         canManageTeam={canManageTeam}
+        canManageBilling={canManageBilling}
         lockedModules={lockedModules}
       />
       <main className="flex-1 overflow-y-auto">

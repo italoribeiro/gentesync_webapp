@@ -46,7 +46,7 @@ export function PlanLimitNotice({ title, text, canManageBilling }: PlanLimitNoti
             href="/billing"
             className="text-xs font-semibold text-amber-900 underline whitespace-nowrap"
           >
-            Ver planos
+            Fazer upgrade
           </Link>
         ) : undefined
       }
