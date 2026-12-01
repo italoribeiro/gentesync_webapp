@@ -18,6 +18,7 @@ versionamento semântico: cada entrada é identificada por data e commit.
 ## [Não publicado]
 
 ### Segurança
+- Staging Unimed gravado só pelo servidor: as rotas do agente (upload, auditoria, sincronização de histórico e envelope, reversão e estorno) gravam com a service_role depois de conferir permissão, acesso e limite de vidas; a migration 013 tira do usuário a escrita direta (antes um proprietário, administrador ou operador podia, pela API pública do Supabase, mudar linhas "Fora do plano" para "Importado").
 - Migration 012: RLS por papel. unimed_staging só aceita gravação de owner/admin/operator (antes qualquer membro, inclusive visualizador); rm_connections só de owner/admin (um operador ou visualizador podia trocar o host do RM e receber a senha enviada pelo servidor); removida a política duplicada que ignorava o prazo do modo suporte.
 
 ### Corrigido

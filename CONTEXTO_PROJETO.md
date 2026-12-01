@@ -216,7 +216,7 @@ src/
 scripts/register-asaas-webhook.mjs    # Provisionamento do webhook (idempotente; --apply)
 scripts/grant-platform-admin.mjs      # Concede/retira acesso ao /admin (ensaio por padrão; --create, --revoke, --apply)
 scripts/apply-migration.mjs           # Aplica migration pela Management API: ensaio por padrão, --apply para gravar
-supabase/migrations/001..012_*.sql    # Ver seção 6
+supabase/migrations/001..013_*.sql    # Ver seção 6
 vercel.json                           # Cron diário
 ```
 
@@ -234,6 +234,11 @@ vercel.json                           # Cron diário
   (não desfaz a política da 008).
 - `003_security_hardening.sql`: remove `authenticated_insert_organizations` e `authenticated_insert_own_membership`.
 - `004_billing_foundation.sql`: tabelas de billing, triggers de imutabilidade, RLS e `claim_free_load`.
+- `013_staging_server_only_writes.sql` (**criada em 02/12/2026; aplicar DEPOIS do deploy do commit "staging gravado só pelo
+  servidor"**): o usuário só lê `unimed_staging`; remove as políticas de escrita da 012 e as permissões de
+  insert/update/delete e da sequência. Todas as gravações passam pelas rotas `/api/agents/unimed/*` com a `service_role`
+  (`stagingDb = createAdminClient()`, sempre filtrando `organization_id`), depois de `guardAgentOperation` (permissão,
+  acesso ao módulo) e do limite de vidas no upload.
 - `012_rls_staging_rm_by_role.sql` (**aplicada em 02/12/2026**): RLS por papel. `unimed_staging`: leitura para membro ativo,
   escrita só para `owner`/`admin`/`operator` (`agent:execute`); `rm_connections`: leitura para membro ativo, escrita só para
   `owner`/`admin` (`rm:configure`; antes um operador ou visualizador podia trocar o `host_url` e receber a senha do RM enviada
@@ -840,8 +845,8 @@ caracteres sem espaços e sem sequências simples.
    seção 6).
 6. ~~`viewer` consegue escrever em `unimed_staging` direto pela API pública do Supabase~~ (**resolvido em 02/12/2026**, migration
    012, junto com `rm_connections`). Restante: quem pode escrever (owner/admin/operator) ainda poderia, pela API pública,
-   inserir linhas sem passar pelo limite de vidas; fechar isso exige mover as gravações do agente para o servidor
-   (`service_role`), como já é em `agent_runs`.
+   inserir linhas sem passar pelo limite de vidas (ex.: `PATCH /rest/v1/unimed_staging` mudando o status 9 para 1). **Fechado
+   em 02/12/2026:** as 6 rotas do agente gravam com a `service_role` e a migration 013 tira do usuário a escrita no staging.
 18. **Carga grátis extra não vale para assinatura cancelada:** em `evaluateModuleAccess`, `canceled` com período vencido dá
     `blocked` antes da regra da carga grátis, então "Liberar carga grátis extra" no painel não tem efeito para ex-clientes
     (achado em 02/12/2026; **o usuário pediu para deixar quieto por enquanto**).
@@ -932,6 +937,10 @@ Documentação do legado: `C:\git_gentesync\gentesync\CONTEXTO_PROJETO.md` (WAR 
 ---
 
 ## 19. Changelog do contexto
+
+- **2026-12-02 (staging só pelo servidor)** - Rotas do agente gravam no staging com a `service_role`; migration 013 deixa o
+  usuário só com leitura (fecha o desvio do limite de vidas pela API pública). Testado com proprietário, operador e
+  visualizador reais.
 
 - **2026-12-02 (migrations)** - 001 limpa e 002 reescrita com tudo o que só existia no banco real; 001..012 em banco vazio
   reproduzem a produção (zero diferenças). Explicado ao usuário o desvio do limite de vidas pela API pública (seção 15, item 6).

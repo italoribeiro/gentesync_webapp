@@ -17,6 +17,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getActiveOrgContext } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { guardAgentOperation, guardErrorResponse } from "@/lib/subscription-guard";
 import { MODULE_SLUGS, UNIMED_AGENT_SLUG } from "@/modules/billing/module-access";
 import { refreshAgentRunStatus } from "@/lib/agent-runs";
@@ -44,9 +45,11 @@ export async function POST(request: NextRequest) {
       writesToRm: true,
     });
     const { supabase, organizationId } = ctx;
+    // Gravações no staging só pelo servidor (o usuário não grava direto: limite de vidas e estados).
+    const stagingDb = createAdminClient();
     const rmConfig = await loadOrganizationRmConfig(supabase, organizationId);
 
-    const { data: sincronizados, error: fetchError } = await supabase
+    const { data: sincronizados, error: fetchError } = await stagingDb
       .from("unimed_staging")
       .select("id, recibo_rm")
       .eq("organization_id", organizationId)
@@ -84,7 +87,7 @@ export async function POST(request: NextRequest) {
       const delResult = await deletarMovimentoEnvelopeRm(rmConfig, reciboRm);
 
       if (delResult.sucesso) {
-        await supabase
+        await stagingDb
           .from("unimed_staging")
           .update({
             status_integracao: 5,
@@ -96,7 +99,7 @@ export async function POST(request: NextRequest) {
 
         revertidos += stagingIds.length;
       } else {
-        await supabase
+        await stagingDb
           .from("unimed_staging")
           .update({
             motivo_erro: `Falha ao reverter no RM: ${delResult.mensagemErro}`,

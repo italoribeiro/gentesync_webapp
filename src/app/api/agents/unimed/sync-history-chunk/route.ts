@@ -17,6 +17,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getActiveOrgContext } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { guardAgentOperation, guardErrorResponse } from "@/lib/subscription-guard";
 import { MODULE_SLUGS, UNIMED_AGENT_SLUG } from "@/modules/billing/module-access";
 import { refreshAgentRunStatus } from "@/lib/agent-runs";
@@ -53,12 +54,14 @@ export async function POST(request: NextRequest) {
       writesToRm: true,
     });
     const { supabase, organizationId } = ctx;
+    // Gravações no staging só pelo servidor (o usuário não grava direto: limite de vidas e estados).
+    const stagingDb = createAdminClient();
     const rmConfig = await loadOrganizationRmConfig(supabase, organizationId);
 
     const statusAlvo = body.reprocessarErros ? [2, 6] : [2];
 
     // 1. Carrega todos os registros elegíveis para garantir Map-Reduce íntegro por PK
-    const { data: elegiveis, error: fetchError } = await supabase
+    const { data: elegiveis, error: fetchError } = await stagingDb
       .from("unimed_staging")
       .select(
         "id, erp_cod_empresa, erp_matricula, erp_nro_depend, erp_evento, coparticipacao_valor"
@@ -92,7 +95,7 @@ export async function POST(request: NextRequest) {
     // 3. Envio sequencial/controlado do lote para respeitar o Disjuntor imediatamente
     for (const grupo of loteAtual) {
       if (disjuntorAcionado) {
-        await supabase
+        await stagingDb
           .from("unimed_staging")
           .update({
             status_integracao: 6,
@@ -108,7 +111,7 @@ export async function POST(request: NextRequest) {
       const resultado = await enviarHistoricoSaudeRm(rmConfig, grupo.payload);
 
       if (resultado.sucesso || resultado.duplicado) {
-        await supabase
+        await stagingDb
           .from("unimed_staging")
           .update({
             status_integracao: 5,
@@ -125,7 +128,7 @@ export async function POST(request: NextRequest) {
         motivoDisjuntor =
           resultado.mensagemErro || "Folha fechada ou período inválido no RM.";
 
-        await supabase
+        await stagingDb
           .from("unimed_staging")
           .update({
             status_integracao: 6,
@@ -136,7 +139,7 @@ export async function POST(request: NextRequest) {
 
         linhasComErro += grupo.stagingIds.length;
       } else {
-        await supabase
+        await stagingDb
           .from("unimed_staging")
           .update({
             status_integracao: 6,

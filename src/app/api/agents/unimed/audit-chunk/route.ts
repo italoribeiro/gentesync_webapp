@@ -17,6 +17,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getActiveOrgContext } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { guardAgentOperation, guardErrorResponse } from "@/lib/subscription-guard";
 import { MODULE_SLUGS, UNIMED_AGENT_SLUG } from "@/modules/billing/module-access";
 import { refreshAgentRunStatus } from "@/lib/agent-runs";
@@ -45,10 +46,12 @@ export async function POST(request: NextRequest) {
       runKey: body.numContrato,
     });
     const { supabase, organizationId } = ctx;
+    // Gravações no staging só pelo servidor (o usuário não grava direto: limite de vidas e estados).
+    const stagingDb = createAdminClient();
     const rmConfig = await loadOrganizationRmConfig(supabase, organizationId);
 
     // 1. Busca o próximo lote de registros pendentes (Status 1)
-    const { data: pendentes, error: fetchError } = await supabase
+    const { data: pendentes, error: fetchError } = await stagingDb
       .from("unimed_staging")
       .select("id, funcional_titular, nome_usou, nome_titular")
       .eq("organization_id", organizationId)
@@ -157,7 +160,7 @@ export async function POST(request: NextRequest) {
     // 3. Persistência individual dos resultados do lote
     await Promise.all(
       updates.map(({ id, ...fields }) =>
-        supabase
+        stagingDb
           .from("unimed_staging")
           .update(fields)
           .eq("id", id)
@@ -166,7 +169,7 @@ export async function POST(request: NextRequest) {
     );
 
     // 4. Conta quantos registros ainda restam no Status 1
-    const { count: restantes } = await supabase
+    const { count: restantes } = await stagingDb
       .from("unimed_staging")
       .select("id", { count: "exact", head: true })
       .eq("organization_id", organizationId)

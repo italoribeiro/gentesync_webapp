@@ -19,6 +19,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { getActiveOrgContext } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { guardAgentOperation, guardErrorResponse } from "@/lib/subscription-guard";
 import { MODULE_SLUGS, UNIMED_AGENT_SLUG } from "@/modules/billing/module-access";
 import { refreshAgentRunStatus, registerUploadRun } from "@/lib/agent-runs";
@@ -45,7 +46,9 @@ export async function POST(request: NextRequest) {
       permission: "agent:execute",
       intent: "upload",
     });
-    const { supabase, user, organizationId } = ctx;
+    const { user, organizationId } = ctx;
+    // Gravações no staging só pelo servidor (o usuário não grava direto: limite de vidas e estados).
+    const stagingDb = createAdminClient();
 
     const formData = await request.formData();
     const file = formData.get("file") as File | null;
@@ -78,7 +81,7 @@ export async function POST(request: NextRequest) {
     }
 
     // 1. Trava de duplicidade por organização e número de contrato
-    const { count: existingCount, error: checkError } = await supabase
+    const { count: existingCount, error: checkError } = await stagingDb
       .from("unimed_staging")
       .select("id", { count: "exact", head: true })
       .eq("organization_id", organizationId)
@@ -119,7 +122,7 @@ export async function POST(request: NextRequest) {
     try {
       for (let i = 0; i < rowsToInsert.length; i += INSERT_BATCH_SIZE) {
         const batch = rowsToInsert.slice(i, i + INSERT_BATCH_SIZE);
-        const { error: insertError } = await supabase.from("unimed_staging").insert(batch);
+        const { error: insertError } = await stagingDb.from("unimed_staging").insert(batch);
         if (insertError) throw insertError;
       }
 
@@ -137,7 +140,7 @@ export async function POST(request: NextRequest) {
       }
     } catch (error) {
       // Desfaz a carga parcial para não deixar linhas sem contagem de vidas (e vice-versa).
-      await supabase
+      await stagingDb
         .from("unimed_staging")
         .delete()
         .eq("organization_id", organizationId)

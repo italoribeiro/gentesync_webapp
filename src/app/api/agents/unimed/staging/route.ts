@@ -21,6 +21,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { getActiveOrgContext } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { assertPermission } from "@/lib/rbac";
 import {
   guardAgentOperation,
@@ -103,7 +104,9 @@ export async function GET(request: NextRequest) {
 export async function DELETE(request: NextRequest) {
   try {
     const ctx = await getActiveOrgContext();
-    const { supabase, organizationId, role } = ctx;
+    const { organizationId, role } = ctx;
+    // Gravações no staging só pelo servidor (o usuário não grava direto: limite de vidas e estados).
+    const stagingDb = createAdminClient();
     assertPermission(role, "agent:panic");
 
     const numContrato = request.nextUrl.searchParams.get("numContrato")?.trim();
@@ -121,7 +124,7 @@ export async function DELETE(request: NextRequest) {
       runKey: numContrato,
     });
 
-    const { error } = await supabase
+    const { error } = await stagingDb
       .from("unimed_staging")
       .delete()
       .eq("organization_id", organizationId)

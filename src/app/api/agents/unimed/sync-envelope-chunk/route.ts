@@ -17,6 +17,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getActiveOrgContext } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import {
   finalizeFreeLoadIfDone,
   guardAgentOperation,
@@ -55,11 +56,13 @@ export async function POST(request: NextRequest) {
       writesToRm: true,
     });
     const { supabase, organizationId } = ctx;
+    // Gravações no staging só pelo servidor (o usuário não grava direto: limite de vidas e estados).
+    const stagingDb = createAdminClient();
     const rmConfig = await loadOrganizationRmConfig(supabase, organizationId);
 
     const statusAlvo = body.reprocessarErros ? [5, 8] : [5];
 
-    const { data: elegiveis, error: fetchError } = await supabase
+    const { data: elegiveis, error: fetchError } = await stagingDb
       .from("unimed_staging")
       .select(
         "id, erp_cod_empresa, erp_matricula, erp_nro_depend, erp_evento, coparticipacao_valor"
@@ -94,7 +97,7 @@ export async function POST(request: NextRequest) {
 
     for (const grupo of loteAtual) {
       if (disjuntorAcionado) {
-        await supabase
+        await stagingDb
           .from("unimed_staging")
           .update({
             status_integracao: 8,
@@ -110,7 +113,7 @@ export async function POST(request: NextRequest) {
       const resultado = await enviarMovimentoEnvelopeRm(rmConfig, grupo.payload);
 
       if (resultado.sucesso) {
-        await supabase
+        await stagingDb
           .from("unimed_staging")
           .update({
             status_integracao: 7,
@@ -128,7 +131,7 @@ export async function POST(request: NextRequest) {
         motivoDisjuntor =
           resultado.mensagemErro || "Falha crítica de período na folha RM.";
 
-        await supabase
+        await stagingDb
           .from("unimed_staging")
           .update({
             status_integracao: 8,
@@ -139,7 +142,7 @@ export async function POST(request: NextRequest) {
 
         linhasComErro += grupo.stagingIds.length;
       } else {
-        await supabase
+        await stagingDb
           .from("unimed_staging")
           .update({
             status_integracao: 8,
