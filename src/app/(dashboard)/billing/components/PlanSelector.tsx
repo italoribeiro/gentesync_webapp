@@ -23,6 +23,7 @@
  * - [28/11/2026] v1.0.0: Substitui o cartão de plano único (`PlanCard`).
  * - [29/11/2026] v1.1.0: Sem o botão "Abrir fatura" (pagamento no `PaymentPanel`).
  * - [01/12/2026] v2.0.0: Cartões da vitrine compartilhada (`PlanGrid`), com oferta de campanha.
+ * - [01/12/2026] v2.1.0: Modo troca de plano (`changeMode`).
  * =========================================================================================
  */
 
@@ -51,6 +52,8 @@ interface PlanSelectorProps {
   onCheckout: () => void;
   /** Conteúdo extra antes do botão (ex.: campo de cupom). */
   extra?: ReactNode;
+  /** Assinatura em vigor: o botão troca o plano em vez de assinar. */
+  changeMode?: boolean;
 }
 
 export function PlanSelector({
@@ -67,6 +70,7 @@ export function PlanSelector({
   onSelect,
   onCheckout,
   extra,
+  changeMode = false,
 }: PlanSelectorProps) {
   const selected = plans.find((plan) => plan.code === selectedCode) ?? null;
   const hasConsultPlan = plans.some((plan) => !plan.checkoutEnabled);
@@ -140,15 +144,19 @@ export function PlanSelector({
               <button
                 type="button"
                 onClick={onCheckout}
-                disabled={paying || !selected}
+                disabled={paying || !selected || (changeMode && selected.code === currentCode)}
                 className="shrink-0 inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-semibold transition"
               >
                 <CreditCard className="h-4 w-4" />
                 {paying
                   ? "Aguarde..."
-                  : selected
-                      ? `Assinar ${selected.name}`
-                      : "Escolha um plano"}
+                  : !selected
+                    ? "Escolha um plano"
+                    : changeMode
+                      ? selected.code === currentCode
+                        ? "Este é o seu plano"
+                        : `Trocar para ${selected.name}`
+                      : `Assinar ${selected.name}`}
               </button>
             ) : (
               <span className="text-xs text-slate-500">

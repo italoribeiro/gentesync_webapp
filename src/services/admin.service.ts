@@ -175,4 +175,15 @@ export const setAdminCouponActive = (id: string, isActive: boolean) =>
 export const deleteAdminCoupon = (id: string) =>
   call<{ deleted: boolean }>(`/api/admin/coupons/${encodeURIComponent(id)}`, { method: "DELETE" });
 
+export type AdminPlanChangeMode = "customer_rules" | "immediate_free" | "next_cycle";
+
+export const changeClientPlan = (id: string, body: { planCode: string; mode: AdminPlanChangeMode; preview?: boolean; reason?: string }) =>
+  call<{ message: string; prorationCents: number; effectiveOn: string; mode: string; toPlan: { name: string } }>(
+    `/api/admin/clients/${encodeURIComponent(id)}/plan-change`,
+    { method: "POST", body: JSON.stringify(body) }
+  );
+
+export const cancelClientPlanChange = (id: string) =>
+  call<{ canceled: boolean }>(`/api/admin/clients/${encodeURIComponent(id)}/plan-change`, { method: "DELETE" });
+
 export const fetchBillingMonitor = () => call<BillingMonitorData>("/api/admin/monitor");

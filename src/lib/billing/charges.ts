@@ -5,7 +5,7 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    28/11/2026
- * VERSÃO:  1.1.0
+ * VERSÃO:  1.2.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Grava no razão `billing_expected_charges` (o que esperamos receber) cada cobrança vista no
@@ -25,6 +25,7 @@
  * - [28/11/2026] v1.0.0: Criação da gravação de cobranças no razão e do estado da assinatura.
  * - [29/11/2026] v1.1.0: Mudança de assinatura readmite linhas "Fora do plano" (`releaseOutOfPlanRowsSafely`);
  *   valor esperado de cobrança nova = preço do plano com o desconto vigente no vencimento.
+ * - [01/12/2026] v1.2.0: Downgrade agendado (plano novo a partir da data de efeito).
  * =========================================================================================
  */
 
@@ -56,10 +57,13 @@ export interface SubscriptionRow {
   external_subscription_id: string | null;
   /** Valor contratado (centavos). Nulo em assinaturas antigas: vale o preço do plano. */
   contracted_price_cents: number | null;
+  /** Downgrade agendado (plano e data de efeito). */
+  pending_plan_id?: string | null;
+  pending_plan_effective_on?: string | null;
 }
 
 export const SUBSCRIPTION_COLUMNS =
-  "id, organization_id, module_slug, plan_id, status, past_due_since, current_period_end, canceled_at, external_subscription_id, contracted_price_cents";
+  "id, organization_id, module_slug, plan_id, status, past_due_since, current_period_end, canceled_at, external_subscription_id, contracted_price_cents, pending_plan_id, pending_plan_effective_on";
 
 /** Campos da cobrança do Asaas usados no razão. */
 export interface PaymentLike {
@@ -137,11 +141,17 @@ export async function applyPaymentToLedger(
   // Cobrança nova: o valor esperado é o preço do plano com o desconto vigente no vencimento
   // (`modules/billing/pricing.ts`); sem plano, o valor contratado.
   let expectedCents = providerValueCents ?? 0;
-  if (sub.plan_id) {
+  // Downgrade agendado: cobrança com vencimento a partir da data de efeito usa o plano novo.
+  const chargePlanId =
+    sub.pending_plan_id && sub.pending_plan_effective_on && payment.dueDate && payment.dueDate >= sub.pending_plan_effective_on
+      ? sub.pending_plan_id
+      : sub.plan_id;
+
+  if (chargePlanId) {
     const { data: plan, error: planError } = await admin
       .from("plans")
       .select("price_cents")
-      .eq("id", sub.plan_id)
+      .eq("id", chargePlanId)
       .maybeSingle();
 
     if (planError) throw planError;
@@ -162,7 +172,7 @@ export async function applyPaymentToLedger(
     organization_id: sub.organization_id,
     module_slug: sub.module_slug,
     subscription_id: sub.id,
-    plan_id: sub.plan_id,
+    plan_id: chargePlanId,
     provider: BILLING_PROVIDER,
     external_subscription_id: sub.external_subscription_id,
     external_charge_id: payment.id,

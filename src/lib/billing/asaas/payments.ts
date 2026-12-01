@@ -5,7 +5,7 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    29/11/2026
- * VERSÃO:  1.1.0
+ * VERSÃO:  1.2.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Busca, para uma cobrança já existente, o QR Code Pix (imagem base64 + "copia e cola") e a linha
@@ -20,10 +20,12 @@
  * CHANGELOG:
  * - [29/11/2026] v1.0.0: Criação (pixQrCode e identificationField).
  * - [30/11/2026] v1.1.0: `deleteAsaasPayment` com novas tentativas (cortesia).
+ * - [01/12/2026] v1.2.0: `createAsaasPayment` (cobrança avulsa) e `getAsaasPayment` (diferença do upgrade).
  * =========================================================================================
  */
 
 import { AsaasError, asaasRequest, type AsaasCallContext } from "./client";
+import type { AsaasPayment } from "./subscriptions";
 
 export interface AsaasPixQrCode {
   /** Imagem PNG do QR Code em base64 (sem o prefixo `data:`). */
@@ -91,4 +93,37 @@ export async function deleteAsaasPayment(ctx: AsaasCallContext, paymentId: strin
   }
 
   throw lastError;
+}
+/**
+ * Cria uma cobrança AVULSA (fora da assinatura), em que o pagador escolhe Pix, boleto ou cartão
+ * (`billingType: UNDEFINED`). Usada na diferença proporcional do upgrade.
+ */
+export async function createAsaasPayment(
+  ctx: AsaasCallContext,
+  input: { customerId: string; valueInReais: number; dueDate: string; description: string; externalReference: string }
+) {
+  return asaasRequest<AsaasPayment>(ctx, {
+    operation: "payment.create",
+    method: "POST",
+    path: "/payments",
+    body: {
+      customer: input.customerId,
+      billingType: "UNDEFINED",
+      value: input.valueInReais,
+      dueDate: input.dueDate,
+      description: input.description,
+      externalReference: input.externalReference,
+    },
+  });
+}
+
+/**
+ * Consulta uma cobrança.
+ */
+export async function getAsaasPayment(ctx: AsaasCallContext, paymentId: string) {
+  return asaasRequest<AsaasPayment>(ctx, {
+    operation: "payment.get",
+    method: "GET",
+    path: `/payments/${encodeURIComponent(paymentId)}`,
+  });
 }

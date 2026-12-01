@@ -5,7 +5,7 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    28/11/2026
- * VERSÃO:  2.2.0
+ * VERSÃO:  2.3.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Alimenta a tela `/billing`: catálogo de planos do módulo (o usuário escolhe), plano atual da
@@ -24,6 +24,7 @@
  * - [30/11/2026] v2.1.0: Informa cortesia (`courtesyUntil`) e desconto em vigor ou agendado (`discount`).
  * - [01/12/2026] v2.2.0: `plans` = cartões da vitrine (públicos + privados liberados, com campanha);
  *   `couponEligible` (cupom só na primeira assinatura).
+ * - [01/12/2026] v2.3.0: `pendingPlanChange`, `openProration` e `cancellation` (troca de plano e cancelamento).
  * =========================================================================================
  */
 
@@ -35,6 +36,7 @@ import { hasPermission } from "@/lib/rbac";
 import { getPlanById, suggestPlanForOrganization } from "@/lib/billing/plans";
 import { loadPlanCardsFor } from "@/lib/billing/public-catalog";
 import { hasEverPaid } from "@/lib/billing/offers";
+import { applyDuePlanChangesSafely, loadOpenProration } from "@/lib/billing/plan-change";
 import { MODULE_SLUGS } from "@/modules/billing/module-access";
 import { io } from "next/cache";
 import { loadDiscountRules } from "@/lib/billing/pricing-sync";
@@ -50,13 +52,16 @@ export async function GET() {
     const admin = createAdminClient();
     const moduleSlug = MODULE_SLUGS.COPARTICIPACAO;
 
+    // Downgrade agendado cuja data chegou é aplicado antes de montar a tela.
+    await applyDuePlanChangesSafely(ctx.organizationId);
+
     const [access, plans, suggestion, subscriptionResult, chargesResult] = await Promise.all([
       loadModuleAccess(ctx.organizationId, moduleSlug),
       loadPlanCardsFor(ctx.organizationId),
       suggestPlanForOrganization(admin, ctx.organizationId, moduleSlug),
       admin
         .from("module_subscriptions")
-        .select("status, provider, plan_id, current_period_end, external_subscription_id, courtesy_until, contracted_price_cents")
+        .select("status, provider, plan_id, current_period_end, external_subscription_id, courtesy_until, contracted_price_cents, pending_plan_id, pending_plan_effective_on, cancel_requested_at")
         .eq("organization_id", ctx.organizationId)
         .eq("module_slug", moduleSlug)
         .maybeSingle(),
@@ -83,6 +88,8 @@ export async function GET() {
         : null;
     // O plano atual pode estar fora da vitrine (inativo, arquivado ou privado não liberado).
     const currentPlan = subscription?.plan_id ? await getPlanById(admin, subscription.plan_id) : null;
+    const pendingPlan = subscription?.pending_plan_id ? await getPlanById(admin, subscription.pending_plan_id) : null;
+    const openProration = await loadOpenProration(admin, ctx.organizationId, moduleSlug);
     const rules = await loadDiscountRules(admin, ctx.organizationId, moduleSlug);
     const discount =
       bestDiscountOn(currentPlan?.priceCents ?? 0, rules, today) ??
@@ -112,6 +119,16 @@ export async function GET() {
       courtesyUntil,
       // Cupom só na primeira assinatura (a empresa nunca teve cobrança confirmada).
       couponEligible: !(await hasEverPaid(admin, ctx.organizationId)),
+      pendingPlanChange: pendingPlan
+        ? { planCode: pendingPlan.code, planName: pendingPlan.name, effectiveOn: subscription?.pending_plan_effective_on ?? null }
+        : null,
+      openProration: openProration
+        ? { amountCents: openProration.amountCents, dueDate: openProration.dueDate, status: openProration.status }
+        : null,
+      cancellation:
+        subscription?.cancel_requested_at && subscription.status === "canceled"
+          ? { requestedAt: subscription.cancel_requested_at, accessUntil: subscription.current_period_end }
+          : null,
       discount: discount
         ? {
             kind: discount.kind,

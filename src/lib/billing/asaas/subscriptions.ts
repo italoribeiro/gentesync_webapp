@@ -49,6 +49,7 @@ export interface AsaasPayment {
   paymentDate?: string | null;
   confirmedDate?: string | null;
   subscription?: string | null;
+  externalReference?: string | null;
 }
 
 interface AsaasList<T> {

@@ -7,7 +7,7 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    28/11/2026
- * VERSÃO:  4.3.0
+ * VERSÃO:  5.0.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Orquestra a tela de cobrança do módulo Coparticipação: carrega o resumo, dispara o checkout
@@ -26,6 +26,8 @@
  * - [29/11/2026] v4.1.0: Pagamento no site (`PaymentPanel`: Pix e boleto; cartão no Asaas).
  * - [30/11/2026] v4.2.0: Avisos de cortesia e desconto; sem painel de pagamento durante a cortesia.
  * - [01/12/2026] v4.3.0: Cupom na primeira assinatura (`CouponField`); links `?plano=` e `?cupom=`.
+ * - [01/12/2026] v5.0.0: Troca de plano (`PlanChangeConfirm`), downgrade agendado, diferença em aberto,
+ *   cancelamento (`CancelSubscriptionCard`) e reativação.
  * =========================================================================================
  */
 
@@ -46,12 +48,21 @@ import {
   PLAN_FEATURES,
 } from "@/modules/billing/billing-labels";
 import {
+  cancelScheduledPlanChange,
+  cancelSubscription,
   fetchBillingSummary,
   previewCouponCode,
+  previewPlanChange,
+  reactivateSubscription,
   requestCheckout,
+  requestPlanChange,
   type BillingSummary,
   type CouponPreview,
+  type PlanChangePreview,
 } from "@/services/billing.service";
+import { formatCurrencyFromCents } from "@/services/dashboard.service";
+import { CancelSubscriptionCard } from "./components/CancelSubscriptionCard";
+import { PlanChangeConfirm } from "./components/PlanChangeConfirm";
 import { CouponField } from "./components/CouponField";
 
 export default function BillingPage() {
@@ -67,6 +78,8 @@ export default function BillingPage() {
   const [appliedCoupon, setAppliedCoupon] = useState<string | null>(null);
   const [couponPreview, setCouponPreview] = useState<CouponPreview | null>(null);
   const [checkingCoupon, setCheckingCoupon] = useState(false);
+  const [changePreview, setChangePreview] = useState<PlanChangePreview | null>(null);
+  const [changing, setChanging] = useState(false);
   /** Incrementado a cada checkout, para o painel de pagamento recarregar a fatura. */
   const [checkoutCount, setCheckoutCount] = useState(0);
 
@@ -82,8 +95,9 @@ export default function BillingPage() {
   const subscriptionStatus = summary?.subscription?.status;
   const watchPayment =
     Boolean(summary?.canManageBilling) &&
-    Boolean(summary?.subscription?.hasProviderSubscription) &&
-    (subscriptionStatus === "pending" || subscriptionStatus === "past_due");
+    (Boolean(summary?.openProration) ||
+      (Boolean(summary?.subscription?.hasProviderSubscription) &&
+        (subscriptionStatus === "pending" || subscriptionStatus === "past_due")));
 
   usePaymentWatch(watchPayment, (fresh, subscriptionChanged) => {
     setSummary(fresh);
@@ -107,6 +121,7 @@ export default function BillingPage() {
   /** Troca de plano: o cupom precisa ser conferido de novo para o plano novo. */
   function handleSelectPlan(code: string) {
     setChosenCode(code);
+    setChangePreview(null);
     setAppliedCoupon(null);
     setCouponPreview(null);
   }
@@ -123,6 +138,37 @@ export default function BillingPage() {
       setAppliedCoupon(null);
     } finally {
       setCheckingCoupon(false);
+    }
+  }
+
+  /** Executa uma operação da assinatura e recarrega a tela. */
+  async function runSubscriptionAction(action: () => Promise<string>) {
+    setChanging(true);
+    setError(null);
+    setNotice(null);
+    try {
+      setNotice(await action());
+      setChangePreview(null);
+      setSummary(await fetchBillingSummary());
+      setCheckoutCount((count) => count + 1);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Falha na operação.");
+    } finally {
+      setChanging(false);
+    }
+  }
+
+  /** Assinatura em vigor: mostra a prévia da troca para o plano escolhido. */
+  async function handlePreviewChange() {
+    if (!selectedCode) return;
+    setChanging(true);
+    setError(null);
+    try {
+      setChangePreview(await previewPlanChange(selectedCode));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Falha ao calcular a troca.");
+    } finally {
+      setChanging(false);
     }
   }
 
@@ -172,7 +218,19 @@ export default function BillingPage() {
   // Painel de pagamento: fatura em aberto do plano escolhido, ou assinatura em atraso.
   const inCourtesy = Boolean(summary.courtesyUntil);
   const showPaymentPanel =
-    !inCourtesy && watchPayment && (awaitingPayment || summary.subscription?.status === "past_due");
+    !inCourtesy &&
+    watchPayment &&
+    (awaitingPayment || summary.subscription?.status === "past_due" || Boolean(summary.openProration));
+  // Assinatura em vigor (ou cortesia): o botão do seletor troca o plano.
+  const canChangePlan =
+    summary.canManageBilling &&
+    isActive &&
+    !summary.cancellation &&
+    !summary.openProration &&
+    (summary.subscription?.status === "active" || inCourtesy);
+  const brDate = (iso: string | null | undefined) =>
+    iso ? new Date(iso).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }) : null;
+  const dayLabel = (date: string | null | undefined) => (date ? date.split("-").reverse().join("/") : null);
 
   const hint = isActive
     ? "Sua assinatura está em vigor."
@@ -208,8 +266,83 @@ export default function BillingPage() {
         </AlertBanner>
       )}
 
+      {summary.pendingPlanChange && (
+        <AlertBanner
+          variant="info"
+          title="Mudança de plano agendada"
+          action={
+            summary.canManageBilling ? (
+              <button
+                type="button"
+                disabled={changing}
+                onClick={() =>
+                  runSubscriptionAction(async () => {
+                    await cancelScheduledPlanChange();
+                    return "Mudança de plano cancelada. Você continua no plano atual.";
+                  })
+                }
+                className="text-xs font-semibold text-blue-900 underline"
+              >
+                Desistir da mudança
+              </button>
+            ) : undefined
+          }
+        >
+          O plano {summary.pendingPlanChange.planName} passa a valer em {dayLabel(summary.pendingPlanChange.effectiveOn)}.
+        </AlertBanner>
+      )}
+      {summary.cancellation && (
+        <AlertBanner
+          variant="warning"
+          title="Assinatura cancelada"
+          action={
+            summary.canManageBilling ? (
+              <button
+                type="button"
+                disabled={changing}
+                onClick={() =>
+                  runSubscriptionAction(async () => {
+                    const result = await reactivateSubscription();
+                    return `Assinatura reativada. A próxima cobrança vence em ${dayLabel(result.nextDueDate)}.`;
+                  })
+                }
+                className="text-xs font-semibold text-amber-900 underline"
+              >
+                Reativar assinatura
+              </button>
+            ) : undefined
+          }
+        >
+          O acesso continua até {brDate(summary.cancellation.accessUntil)}. Depois disso, o agente fica bloqueado.
+        </AlertBanner>
+      )}
+      {summary.openProration && (
+        <AlertBanner variant={summary.openProration.status === "overdue" ? "error" : "info"} title="Diferença da troca de plano">
+          Cobrança de {formatCurrencyFromCents(summary.openProration.amountCents)}
+          {summary.openProration.dueDate ? `, vencimento ${dayLabel(summary.openProration.dueDate)}` : ""}. Pague pelo painel abaixo.
+        </AlertBanner>
+      )}
+
       {showPaymentPanel && (
         <PaymentPanel key={`${summary.currentPlanCode ?? ""}|${checkoutCount}`} />
+      )}
+
+      {changePreview && (
+        <PlanChangeConfirm
+          preview={changePreview}
+          busy={changing}
+          onCancel={() => setChangePreview(null)}
+          onConfirm={() =>
+            runSubscriptionAction(async () => {
+              const result = await requestPlanChange(changePreview.toPlan.code);
+              return result.mode === "next_cycle"
+                ? `Mudança agendada: o plano ${result.toPlan.name} passa a valer em ${dayLabel(result.effectiveOn)}.`
+                : result.charge
+                  ? `Plano ${result.toPlan.name} ativo. Pague a diferença de ${formatCurrencyFromCents(result.prorationCents)} no painel abaixo.`
+                  : `Plano ${result.toPlan.name} ativo.`;
+            })
+          }
+        />
       )}
 
       <PlanSelector
@@ -220,7 +353,8 @@ export default function BillingPage() {
         rangeLabel={summary.rangeLabel}
         features={PLAN_FEATURES}
         hint={hint}
-        showPayButton={!isActive && !awaitingPayment}
+        showPayButton={(!isActive && !awaitingPayment) || canChangePlan}
+        changeMode={canChangePlan}
         canManageBilling={summary.canManageBilling}
         paying={paying}
         onSelect={handleSelectPlan}
@@ -244,10 +378,25 @@ export default function BillingPage() {
             />
           ) : null
         }
-        onCheckout={handleCheckout}
+        onCheckout={canChangePlan ? handlePreviewChange : handleCheckout}
       />
 
       {summary.charges.length > 0 && <ChargesTable charges={summary.charges} />}
+
+      {summary.canManageBilling &&
+        !summary.cancellation &&
+        (summary.subscription?.status === "active" || summary.subscription?.status === "past_due") && (
+          <CancelSubscriptionCard
+            accessUntilLabel={brDate(summary.subscription?.currentPeriodEnd)}
+            busy={changing}
+            onConfirm={(reason) =>
+              runSubscriptionAction(async () => {
+                const result = await cancelSubscription(reason);
+                return `Assinatura cancelada. O acesso continua até ${brDate(result.accessUntil) ?? "o fim do período pago"}.`;
+              })
+            }
+          />
+        )}
     </div>
   );
 }

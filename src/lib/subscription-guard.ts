@@ -109,6 +109,24 @@ export async function loadModuleAccess(
       }
     : null;
 
+  // Diferença de troca de plano vencida e não paga: conta como atraso (carência e depois bloqueio).
+  if (snapshot && snapshot.status === "active") {
+    const { data: overdueProration } = await admin
+      .from("billing_expected_charges")
+      .select("due_date")
+      .eq("organization_id", organizationId)
+      .eq("module_slug", moduleSlug)
+      .eq("charge_kind", "proration")
+      .eq("status", "overdue")
+      .order("due_date")
+      .limit(1)
+      .maybeSingle();
+    if (overdueProration?.due_date) {
+      snapshot.status = "past_due";
+      snapshot.pastDueSince = `${overdueProration.due_date}T00:00:00-03:00`;
+    }
+  }
+
   const parsedGrace = Number(graceResult.data?.value);
   const graceDays = Number.isFinite(parsedGrace) ? parsedGrace : DEFAULT_GRACE_DAYS;
 

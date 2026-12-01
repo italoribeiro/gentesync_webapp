@@ -5,7 +5,7 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    28/11/2026
- * VERSÃO:  2.1.0
+ * VERSÃO:  2.2.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Rede de segurança do webhook: consulta no Asaas a situação REAL da assinatura e de todas as
@@ -32,6 +32,7 @@
  * - [28/11/2026] v2.1.0: Cobranças removidas no painel do Asaas passam a `canceled` no razão.
  * - [28/11/2026] v2.0.0: Núcleo reutilizável pela rotina automática, intervalo mínimo, toque na
  *   fila e resolução de eventos com falha.
+ * - [01/12/2026] v2.2.0: Atualiza as diferenças de troca de plano (avulsas) sem afetar o período pago.
  * =========================================================================================
  */
 
@@ -55,6 +56,7 @@ import {
   type ChargeSnapshot,
 } from "@/modules/billing/billing-state";
 import { BillingError } from "@/lib/billing/errors";
+import { getAsaasPayment } from "@/lib/billing/asaas/payments";
 
 export interface SyncResult {
   skipped: boolean;
@@ -127,6 +129,7 @@ export async function syncSubscriptionRow(
       .from("billing_expected_charges")
       .select("id, external_charge_id")
       .eq("subscription_id", row.id)
+      .eq("charge_kind", "subscription")
       .in("status", ["expected", "overdue"]);
 
     if (localError) throw localError;
@@ -143,6 +146,22 @@ export async function syncSubscriptionRow(
 
       if (cancelError) throw cancelError;
     }
+  }
+
+  // Diferenças de troca de plano (cobranças avulsas, fora da assinatura): atualiza o status no
+  // razão. Não entram no estado da assinatura (não estendem o período pago).
+  const { data: prorations, error: prorationError } = await admin
+    .from("billing_expected_charges")
+    .select("external_charge_id")
+    .eq("subscription_id", row.id)
+    .eq("charge_kind", "proration")
+    .in("status", ["expected", "overdue"]);
+  if (prorationError) throw prorationError;
+
+  for (const proration of prorations ?? []) {
+    if (!proration.external_charge_id) continue;
+    const remote = await getAsaasPayment(callCtx, proration.external_charge_id as string);
+    await applyPaymentToLedger(admin, row, remote.data);
   }
 
   const after = deriveSubscriptionFromCharges(

@@ -5,7 +5,7 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    29/11/2026
- * VERSÃO:  1.0.0
+ * VERSÃO:  1.1.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Localiza a cobrança em aberto (pendente ou vencida) da assinatura do módulo da organização e
@@ -21,6 +21,7 @@
  *
  * CHANGELOG:
  * - [29/11/2026] v1.0.0: Criação.
+ * - [01/12/2026] v1.1.0: Inclui a diferença de troca de plano em aberto (cobrança avulsa).
  * =========================================================================================
  */
 
@@ -32,6 +33,7 @@ import {
 } from "@/lib/billing/asaas/subscriptions";
 import {
   getAsaasIdentificationField,
+  getAsaasPayment,
   getAsaasPixQrCode,
 } from "@/lib/billing/asaas/payments";
 import { reaisToCents } from "@/modules/billing/asaas-mapping";
@@ -90,12 +92,32 @@ async function findOpenPayment(
     .maybeSingle();
 
   if (error) throw error;
-  if (!subscription?.external_subscription_id || subscription.status === "canceled") return null;
 
   const callCtx: AsaasCallContext = { organizationId, moduleSlug, requestedBy };
-  const listed = await listAsaasSubscriptionPayments(callCtx, subscription.external_subscription_id);
-  const payment = pickOpenPayment(listed.data.data ?? []);
+  const candidates: AsaasPayment[] = [];
 
+  if (subscription?.external_subscription_id && subscription.status !== "canceled") {
+    const listed = await listAsaasSubscriptionPayments(callCtx, subscription.external_subscription_id);
+    candidates.push(...(listed.data.data ?? []));
+  }
+
+  // Diferença de troca de plano em aberto (cobrança avulsa, fora da assinatura).
+  const { data: prorations, error: prorationError } = await admin
+    .from("billing_expected_charges")
+    .select("external_charge_id")
+    .eq("organization_id", organizationId)
+    .eq("module_slug", moduleSlug)
+    .eq("charge_kind", "proration")
+    .in("status", ["expected", "overdue"]);
+  if (prorationError) throw prorationError;
+
+  for (const proration of prorations ?? []) {
+    if (!proration.external_charge_id) continue;
+    const remote = await getAsaasPayment(callCtx, proration.external_charge_id as string);
+    candidates.push(remote.data);
+  }
+
+  const payment = pickOpenPayment(candidates);
   return payment ? { payment, callCtx } : null;
 }
 

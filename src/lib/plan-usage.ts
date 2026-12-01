@@ -41,6 +41,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { loadModuleAccess } from "@/lib/subscription-guard";
 import { refreshAgentRunStatusAsSystem } from "@/lib/agent-runs";
 import { readPlatformSetting } from "@/lib/billing/settings";
+import { dateInSaoPaulo } from "@/modules/billing/asaas-mapping";
 import { UNIMED_AGENT_SLUG } from "@/modules/billing/module-access";
 import {
   allocateLives,
@@ -75,7 +76,7 @@ export async function resolveLivesPolicy(
 
   const { data: subscription, error } = await admin
     .from("module_subscriptions")
-    .select("plan_id, current_period_end, courtesy_until, courtesy_plan_id, free_load_round, free_load_max_lives")
+    .select("plan_id, current_period_end, courtesy_until, courtesy_plan_id, free_load_round, free_load_max_lives, pending_plan_id, pending_plan_effective_on")
     .eq("organization_id", organizationId)
     .eq("module_slug", moduleSlug)
     .maybeSingle();
@@ -98,9 +99,18 @@ export async function resolveLivesPolicy(
   const inCourtesy =
     Boolean(subscription?.courtesy_until) &&
     new Date(subscription?.courtesy_until as string).getTime() > now.getTime();
-  const planId = inCourtesy
-    ? ((subscription?.courtesy_plan_id as string | null) ?? (subscription?.plan_id as string | null))
+  // Downgrade agendado cuja data chegou vale mesmo antes da rotina diária aplicá-lo.
+  const today = dateInSaoPaulo(now);
+  const pendingDue =
+    Boolean(subscription?.pending_plan_id) &&
+    Boolean(subscription?.pending_plan_effective_on) &&
+    (subscription?.pending_plan_effective_on as string) <= today;
+  const basePlanId = pendingDue
+    ? (subscription?.pending_plan_id as string)
     : ((subscription?.plan_id as string | null) ?? null);
+  const planId = inCourtesy
+    ? ((subscription?.courtesy_plan_id as string | null) ?? basePlanId)
+    : basePlanId;
   const cycleKey = inCourtesy
     ? cycleKeyFor(false, null, now)
     : cycleKeyFor(false, (subscription?.current_period_end as string | null) ?? null, now);

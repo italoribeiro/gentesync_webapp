@@ -14,10 +14,9 @@
 > como público: nunca escreva
 > pessoais ou dados reais de clientes.
 
-**Última atualização do contexto:** 01/12/2026. Fases 1, 2, 3 e 5 concluídas, mais **planos dinâmicos, campanhas e cupons**
-("Fase 6", seção 10). Commits locais ainda **não enviados** (o usuário pediu para deixar o push para depois): `472de77`,
-`ee7ea13`, `8d0657c` e o da etapa 3. **Próximo trabalho: Fase 4** (upgrade/downgrade pelo cliente + troca de plano pelo
-admin). Veja "Onde o trabalho parou" (seção 2).
+**Última atualização do contexto:** 01/12/2026. **Fases 1 a 6 concluídas** (a 4, troca de plano e cancelamento, por último).
+A Fase 4 está em commit local, ainda não enviado (perguntar antes do push). Veja "Onde o trabalho parou" (seção 2) e o
+backlog no `ROADMAP.md`.
 
 ---
 
@@ -99,20 +98,20 @@ TypeScript (seção 18).
 | **Fase 5 D** — entrar no sistema do cliente (modo suporte, proprietário por 2 h, prazo imposto pelo banco) | ✅ Pronto, 22 verificações ponta a ponta |
 | **Fase 5 E** — desconto, cortesia, carga grátis extra (migration 009, preço efetivo por vencimento) | ✅ Pronto, testado no sandbox (valores conferidos no Asaas) |
 | **Fase 6** — planos dinâmicos (CRUD, público/privado, destaque, vitrine reutilizável), campanhas e cupons | ✅ Pronto (3 etapas, commits locais), testado ponta a ponta com checkout real no sandbox |
-| **Fase 4** — upgrade/downgrade pelo cliente + troca de plano pelo admin | ❌ **Próximo trabalho** |
+| **Fase 4** — upgrade (agora, com cobrança avulsa da diferença proporcional), downgrade agendado, troca pelo admin (3 modos), cancelamento no fim do período e reativação | ✅ Pronto, 37 verificações ponta a ponta no sandbox |
 | Teste de pagamento ponta a ponta | ✅ 29/11/2026: Pix pago no painel do sandbox; webhook `PAYMENT_RECEIVED` processado, cobrança `confirmed`, assinatura `active` e módulo liberado sozinho |
 | Preços reais, tela de administrador de billing, estorno/chargeback, Asaas produção, NFS-e, Pix Automático | ❌ Backlog |
 
 ### Onde o trabalho parou
-Em 01/12/2026 ficou pronta a "Fase 6" (seção 10): planos dinâmicos (etapa 1), campanhas (etapa 2) e cupons (etapa 3), cada
-etapa com commit local. **Nada disso foi enviado à `main` ainda** (o usuário pediu o push depois): faltam `472de77` (ações
-comerciais), `ee7ea13`, `8d0657c` e o commit da etapa 3. Antes do push: Build Gate (já passou) e perguntar ao usuário.
-**Próximo passo:** Fase 4 (upgrade com diferença proporcional, downgrade no próximo ciclo; troca de plano pelo admin).
-Também: o Italo vai refatorar a home e usar o componente `PlansShowcase` (guia na seção 10). Dados de teste novos: empresa
-"EMPRESA TESTE 2 (CUPOM)" (CNPJ fictício 11.444.777/0001-61, login `levisys.sistema+teste2@gmail.com`, senha gerada no
-teste e guardada fora do repositório em `%TEMP%\gs_teste2.json`), sem assinatura ativa (a do teste foi removida no Asaas),
-com 1 uso do cupom de teste `BEMVINDO20` (pausado) e a campanha de teste "Lancamento" encerrada. Ainda conferir se o Asaas
-regerou a cobrança de janeiro da empresa de teste 1 (ver seção 15).
+Em 01/12/2026 ficou pronta a **Fase 4** (seção 10): troca de plano pelo cliente e pelo painel, cancelamento e reativação, com a
+migration 011. Validada com `tsc`, `eslint`, `next build` e 37 verificações ponta a ponta no sandbox. **Commit local, ainda não
+enviado à `main`: perguntar ao usuário antes do push.** Com as Fases 1 a 6 prontas, o próximo trabalho vem do backlog
+(`ROADMAP.md`, seção 16): preços reais, fluxo de retenção no cancelamento (o usuário quer pensar depois), Asaas de
+produção e NFS-e, política de estorno/chargeback, webhook duplicado do Italo, teste da carga grátis com limite (empresa de
+teste 2), README. A empresa de teste 1 ficou no plano de 200 vidas, **ativa com uma assinatura nova no Asaas**
+(`sub_7pwo962hmwy9fyyj`, criada pela reativação do teste; a antiga `sub_anb9eopsnxfv5k98` foi removida), com a cobrança de
+janeiro `pay_0_n9ok5hv9vfxv5g` (R$ 199, vence 01/01/2027) e uma diferença de teste de R$ 200 recebida no sandbox
+(`pay_0_rkjjvlevi1yt2m`, "recebido em dinheiro").
 ---
 
 ## 3. Ambientes e acessos (sem segredos)
@@ -210,7 +209,7 @@ src/
 scripts/register-asaas-webhook.mjs    # Provisionamento do webhook (idempotente; --apply)
 scripts/grant-platform-admin.mjs      # Concede/retira acesso ao /admin (ensaio por padrão; --create, --revoke, --apply)
 scripts/apply-migration.mjs           # Aplica migration pela Management API: ensaio por padrão, --apply para gravar
-supabase/migrations/001..010_*.sql    # Ver seção 6
+supabase/migrations/001..011_*.sql    # Ver seção 6
 vercel.json                           # Cron diário
 ```
 
@@ -225,6 +224,10 @@ vercel.json                           # Cron diário
   `trial_ends_at`, `create_tenant_for_user`) está dentro da 001.
 - `003_security_hardening.sql`: remove `authenticated_insert_organizations` e `authenticated_insert_own_membership`.
 - `004_billing_foundation.sql`: tabelas de billing, triggers de imutabilidade, RLS e `claim_free_load`.
+- `011_plan_changes.sql` (**aplicada em 01/12/2026**): `billing_expected_charges.charge_kind` (`subscription` | `proration`;
+  o índice único de competência vale só para `subscription`), `module_subscriptions.pending_plan_id`,
+  `pending_plan_effective_on`, `cancel_requested_at`, `cancel_reason`; tabela `plan_changes` (histórico de trocas, com a
+  cobrança da diferença e os descontos de preço promocional encerrados, para desfazer).
 - `010_dynamic_plans_marketing.sql` (**aplicada em 01/12/2026**): `plans` com `employee_range_code` opcional (removido o
   índice "um plano ativo por faixa"), `description`, `features text[]`, `is_public`, `highlight_label`, `archived_at`,
   `created_by`; política de leitura de `plans` para autenticados = ativos, públicos e não arquivados; `plan_assignments`
@@ -268,6 +271,7 @@ vercel.json                           # Cron diário
 | `billing_settings` | Chave/valor editável pelo painel (catálogo `modules/admin/settings-registry.ts`): `grace_days_past_due = 5`, `free_load_max_lives = 50`, `first_due_days = 3` |
 | `platform_admins` | Administradores do painel `/admin` (`user_id`, `label`). Só `service_role`. Gerenciar com `scripts/grant-platform-admin.mjs` |
 | `platform_audit_logs` | Toda alteração feita pelo painel: `admin_user_id`, `action`, `target_type/id`, `organization_id`, `before_data`, `after_data`, `reason`. **UPDATE/DELETE bloqueados por trigger.** Contém linhas dos testes automáticos de 30/11/2026 (`setting.update` first_due_days 4↔3, `plan.update` copart_51_200 199↔209, `client.sync`, `mfa.*`) |
+| `plan_changes` | Histórico de trocas de plano: de/para, `kind` (upgrade/downgrade/lateral), `origin` (customer/admin), `mode`, `effective_on`, `proration_cents`, `external_charge_id`, `ended_discounts`, `status` (scheduled/applied/canceled). Só `service_role` |
 | `plan_assignments` | Planos privados liberados por empresa. Só `service_role` |
 | `marketing_campaigns` | Campanhas: oferta (`percent`/`fixed`/`price`), `plan_ids` (nulo = todos), `[starts_on, ends_on]` (inclusive), `audience` (new / new_and_existing), `duration_months`, `ended_at`. Só `service_role` |
 | `coupons`, `coupon_redemptions` | Cupons (código em maiúsculas, validade, `max_redemptions`, `duration_months`, `plan_ids`) e usos (único por cupom e empresa). Só `service_role` |
@@ -556,7 +560,40 @@ se somam, vale o maior**; **plano privado faz sentido**; planos componentizados 
 - **Testes (01/12/2026):** 27 verificações do CRUD de planos, 22 de campanhas e 26 de cupons/checkout, com sessões reais e
   valores conferidos no Asaas (cupom 20% → 1ª cobrança R$ 79,20; troca para o plano com campanha → R$ 149).
 
-**Fase 4 ❌ — upgrade/downgrade.** Migration 007 (ou junto da 006): `module_subscriptions.pending_plan_id`,
+**Fase 4 ✅ — troca de plano, cancelamento e reativação (01/12/2026).** Decisões do usuário: upgrade com **cobrança avulsa
+na hora** ("mais profissional"); diferença não paga = cobrança vencida (carência e bloqueio); cálculo (preço efetivo novo −
+atual) × dias restantes ÷ dias do período, com descontos; na troca o **preço promocional de campanha termina**, % e R$
+continuam; **o cliente pode cancelar** (o fluxo de retenção será pensado depois).
+- **Regra pura** `modules/billing/plan-change.ts`: `classifyPlanChange` (preço de tabela maior = upgrade; menor = downgrade;
+  igual = lateral) e `prorateUpgrade` (diferença abaixo de R$ 5,00 não é cobrada).
+- **Servidor** `lib/billing/plan-change.ts`: `previewPlanChange`, `requestPlanChange` (upgrade: troca `plan_id` na hora, cria a
+  cobrança avulsa `POST /payments` com `externalReference = gentesync:prorata:<plan_change_id>`, vencimento em
+  `first_due_days`, razão `charge_kind = proration`; downgrade: `pending_plan_id` + `pending_plan_effective_on` = fim do período
+  pago; lateral ou cortesia: na hora, sem cobrança), `cancelScheduledPlanChange` (devolve os descontos de preço promocional),
+  `applyDuePlanChanges` (rotina diária e o resumo de cobrança; o limite de vidas já usa o plano novo na data), `cancelSubscription`
+  (remove a assinatura no Asaas, mensalidades futuras `canceled` no razão, status `canceled` com o período pago preservado,
+  motivo em `cancel_reason`), `reactivateSubscription` (nova assinatura no Asaas com vencimento no fim do período).
+  Pré-condições do cliente: assinatura paga e em dia, sem diferença em aberto, sem cancelamento.
+- **A diferença não estende o período pago:** o webhook trata cobrança avulsa de diferença só no razão (sem
+  `subscriptionAfterCharge`); a sincronização atualiza as diferenças em aberto por `GET /payments/{id}` e não as marca como
+  "removidas"; o acesso trata diferença vencida como atraso (`loadModuleAccess`); o painel de pagamento (`open-charge.ts`)
+  inclui a diferença em aberto.
+- **Preço por data com downgrade agendado:** `pricing-sync` e o razão usam o preço do plano novo para vencimentos a partir da
+  data de efeito (a cobrança do próximo ciclo já sai com o valor novo).
+- **Telas:** `/billing` (botão "Trocar para X" com `PlanChangeConfirm` mostrando a prévia; avisos de mudança agendada com
+  "Desistir", de diferença em aberto e de cancelamento com "Reativar"; `CancelSubscriptionCard` com motivo opcional). Painel:
+  `ClientPlanChangeCard` na ficha (3 modos: regras do cliente, imediata sem cobrança, próximo ciclo; prévia; agendamento com
+  "Desistir"; motivo do cancelamento do cliente; histórico de trocas).
+- **Rotas:** `POST /api/billing/plan-change/preview`, `POST|DELETE /api/billing/plan-change`, `POST /api/billing/cancel`,
+  `POST /api/billing/reactivate` (envelope `withBillingManager`, `lib/billing/route.ts`); `POST|DELETE
+  /api/admin/clients/[id]/plan-change` (com `preview: true` para a prévia).
+- **Testado** (37 verificações): prévia de upgrade (R$ 200 por 31/31 dias, 200 → 500 vidas) e downgrade (vale em 01/01/2027);
+  upgrade com cobrança avulsa no Asaas; diferença vencida há 10 dias bloqueia o módulo; diferença paga ("recebido em
+  dinheiro" no sandbox) confirmada sem estender o período; downgrade agendado muda o valor da assinatura no Asaas (R$ 99) e a
+  desistência devolve (R$ 399); os 3 modos do admin; aplicação automática na data; cancelamento (assinatura removida no Asaas,
+  acesso mantido) e reativação (nova assinatura).
+
+**Pendente na Fase 4:** fluxo de retenção no cancelamento (ofertas para o cliente ficar), a pensar com o Italo. Migration 007 (ou junto da 006): `module_subscriptions.pending_plan_id`,
 `pending_plan_effective_at`; `billing_expected_charges.charge_kind` (ex.: `subscription`, `proration`) e ajustar o índice único
 `uq_expected_charges_period` para incluir o tipo. Upgrade: cobrança avulsa da diferença proporcional + troca imediata do
 valor da assinatura no Asaas; downgrade: agenda para o próximo ciclo.
@@ -784,7 +821,8 @@ caracteres sem espaços e sem sequências simples.
 
 ## 16. Próximos passos (em ordem)
 
-1. **Fase 4 + troca de plano pelo admin** (ver "Fase 4" acima). Itens antigos da subfase E (já feitos): desconto por cliente (% ou R$, N ciclos ou
+1. **Backlog** (Fases 1 a 6 prontas): preços reais; fluxo de retenção no cancelamento; Asaas de produção e NFS-e; estorno e
+   chargeback; webhook duplicado do Italo; README. Itens antigos da subfase E (já feitos): desconto por cliente (% ou R$, N ciclos ou
    sem prazo) aplicado em `contracted_price_cents` + valor da assinatura no Asaas; cortesia = ativação manual sem cobrança.
    Também: trocar o plano de um cliente (reaproveitar a Fase 4) e carga grátis extra. Migration em ensaio antes; Build Gate.
 2. **O Italo cadastra o autenticador dele** em "Autenticadores" (o usuário abre a tela com o próprio código).
@@ -830,6 +868,9 @@ Documentação do legado: `C:\git_gentesync\gentesync\CONTEXTO_PROJETO.md` (WAR 
 ---
 
 ## 19. Changelog do contexto
+
+- **2026-12-01 (Fase 4)** — Troca de plano (upgrade com cobrança avulsa da diferença; downgrade agendado; 3 modos no painel),
+  cancelamento no fim do período e reativação; migration 011.
 
 - **2026-12-01 (planos dinâmicos, campanhas e cupons)** — Fase 6 em 3 etapas: migration 010, CRUD de planos com indicadores
   e planos privados, vitrine reutilizável para a home (`PlansShowcase`), campanhas e cupons; vale só o maior desconto.

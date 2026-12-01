@@ -55,9 +55,10 @@
 - [x] **Fase 5 D**: entrar no sistema do cliente (modo suporte, proprietário por 2 horas, auditado)
 - [x] **Fase 5 E**: desconto por cliente, cortesia, carga grátis extra
 - [x] **Fase 6 — planos dinâmicos, campanhas e cupons** (CRUD de planos, público/privado, vitrine reutilizável para a home, campanhas por período e público, cupons na primeira assinatura)
-- [ ] **Troca de plano pelo admin** (junto com a Fase 4)
+- [x] **Fase 4 — troca de plano e cancelamento** (upgrade com diferença proporcional, downgrade agendado, troca pelo admin em 3 modos, cancelamento no fim do período, reativação)
+- [ ] **Fluxo de retenção no cancelamento** (ofertas para o cliente ficar; a definir com o Italo)
 - [ ] ~~Fase 5 (escopo original)~~: administradores com MFA, parâmetros, planos e preços (valem para as assinaturas atuais no próximo ciclo), clientes, controle do Asaas, entrar no cliente (acesso de suporte temporário, com registro), descontos por cliente e cortesia
-- [ ] **Fase 4 — upgrade (diferença proporcional) e downgrade (próximo ciclo)**
+- [x] **Fase 4 — upgrade (diferença proporcional) e downgrade (próximo ciclo)**
 - [ ] **Pix Automático** (estudo)
 - [x] **Teste de pagamento ponta a ponta no sandbox** (Pix pago; webhook ativou a assinatura e liberou o módulo sozinho)
 - [ ] **Preços reais dos planos** (hoje fictícios) e revisão da faixa de funcionários (autodeclarada; futura conferência pela contagem real do RM)

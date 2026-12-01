@@ -21,7 +21,7 @@
  *
  * CHANGELOG:
  * - [28/11/2026] v1.0.0: Criação da rotina agendada de reconciliação.
- * - [30/11/2026] v1.1.0: Também aplica o preço de desconto/cortesia (`syncAllPricingRules`).
+ * - [30/11/2026] v1.1.0: Também aplica o preço de desconto/cortesia (`syncAllPricingRules`) e os downgrades agendados.
  * =========================================================================================
  */
 
@@ -29,6 +29,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { timingSafeEqual } from "crypto";
 import { reconcileDueSubscriptions } from "@/lib/billing/reconcile";
 import { syncAllPricingRules } from "@/lib/billing/pricing-sync";
+import { applyDuePlanChanges } from "@/lib/billing/plan-change";
 
 /** Tempo máximo de execução da função na Vercel (segundos). */
 export const maxDuration = 60;
@@ -60,10 +61,12 @@ export async function GET(request: NextRequest) {
   }
 
   try {
+    // Downgrades agendados cuja data chegou.
+    const plansChanged = await applyDuePlanChanges();
     const report = await reconcileDueSubscriptions({ limit: 25, budgetMs: 40_000 });
     // Desconto e cortesia: confere o valor das cobranças e assinaturas afetadas.
     const pricing = await syncAllPricingRules(25);
-    return NextResponse.json({ status: "SUCESSO", ...report, pricing });
+    return NextResponse.json({ status: "SUCESSO", ...report, pricing, plansChanged });
   } catch (error) {
     console.error("[GenteSync][Cron] Falha na reconciliação:", error);
     const message = error instanceof Error ? error.message : "Erro na reconciliação.";

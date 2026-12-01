@@ -5,7 +5,7 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    28/11/2026
- * VERSÃO:  1.1.0
+ * VERSÃO:  1.2.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Processa um evento do Asaas depois de autenticado pela rota:
@@ -25,6 +25,7 @@
  *
  * CHANGELOG:
  * - [28/11/2026] v1.0.0: Criação do processamento de webhooks do Asaas.
+ * - [01/12/2026] v1.2.0: Diferenças de troca de plano (cobranças avulsas) atualizam só o razão.
  * - [30/11/2026] v1.1.0: Cobrança nova (`PAYMENT_CREATED`) passa por `syncSubscriptionPricingSafely` (desconto/cortesia).
  * =========================================================================================
  */
@@ -72,25 +73,44 @@ export async function processAsaasWebhook(payload: unknown): Promise<WebhookResu
   }
 
   const providerSubscriptionId = body.payment?.subscription ?? body.subscription?.id ?? null;
-  if (!providerSubscriptionId) {
-    return { outcome: "ignored", detail: "evento sem assinatura associada" };
-  }
-
   const admin = createAdminClient();
+  let row: SubscriptionRow | null = null;
+  let isProration = false;
 
-  const { data: sub, error: subError } = await admin
-    .from("module_subscriptions")
-    .select(SUBSCRIPTION_COLUMNS)
-    .eq("provider", BILLING_PROVIDER)
-    .eq("external_subscription_id", providerSubscriptionId)
-    .maybeSingle();
-
-  if (subError) throw subError;
-  if (!sub) {
-    return { outcome: "ignored", detail: "assinatura não pertence ao GenteSync" };
+  if (providerSubscriptionId) {
+    const { data: sub, error: subError } = await admin
+      .from("module_subscriptions")
+      .select(SUBSCRIPTION_COLUMNS)
+      .eq("provider", BILLING_PROVIDER)
+      .eq("external_subscription_id", providerSubscriptionId)
+      .maybeSingle();
+    if (subError) throw subError;
+    row = (sub as SubscriptionRow | null) ?? null;
+  } else if (body.payment?.id) {
+    // Cobrança avulsa: só tratamos as diferenças de troca de plano registradas no razão.
+    const { data: ledger, error: ledgerError } = await admin
+      .from("billing_expected_charges")
+      .select("subscription_id")
+      .eq("provider", BILLING_PROVIDER)
+      .eq("external_charge_id", body.payment.id)
+      .eq("charge_kind", "proration")
+      .maybeSingle();
+    if (ledgerError) throw ledgerError;
+    if (ledger?.subscription_id) {
+      const { data: sub, error: subError } = await admin
+        .from("module_subscriptions")
+        .select(SUBSCRIPTION_COLUMNS)
+        .eq("id", ledger.subscription_id)
+        .maybeSingle();
+      if (subError) throw subError;
+      row = (sub as SubscriptionRow | null) ?? null;
+      isProration = Boolean(row);
+    }
   }
 
-  const row = sub as SubscriptionRow;
+  if (!row) {
+    return { outcome: "ignored", detail: "evento não pertence ao GenteSync" };
+  }
 
   // Persiste o evento (idempotência pelo id do evento).
   const { data: inserted, error: insertError } = await admin
@@ -127,7 +147,12 @@ export async function processAsaasWebhook(payload: unknown): Promise<WebhookResu
   }
 
   try {
-    await applyEvent(admin, row, body);
+    if (isProration && body.payment?.id) {
+      // Diferença de troca de plano: só o razão (não estende o período pago nem muda a assinatura).
+      await applyPaymentToLedger(admin, row, body.payment);
+    } else {
+      await applyEvent(admin, row, body);
+    }
 
     // Cobrança nova gerada pelo Asaas: confere valor de desconto/cortesia (nunca derruba o evento).
     if (body.event === "PAYMENT_CREATED") {

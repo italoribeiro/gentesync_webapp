@@ -5,7 +5,7 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    28/11/2026
- * VERSÃO:  2.3.0
+ * VERSÃO:  2.4.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Cliente HTTP tipado da tela `/billing`: resumo de cobrança, checkout e verificação de pagamento.
@@ -21,6 +21,7 @@
  * - [29/11/2026] v2.1.0: Pagamento no site (`fetchOpenCharge`, `fetchPixPayment`, `fetchBoletoPayment`).
  * - [30/11/2026] v2.2.0: `courtesyUntil` e `discount` no resumo.
  * - [01/12/2026] v2.3.0: Cartões da vitrine, cupom (`previewCouponCode`, `requestCheckout(plan, cupom)`).
+ * - [01/12/2026] v2.4.0: Troca de plano, desistência do agendamento, cancelamento e reativação.
  * =========================================================================================
  */
 
@@ -67,6 +68,12 @@ export interface BillingSummary {
   courtesyUntil: string | null;
   /** A empresa pode usar cupom (primeira assinatura). */
   couponEligible: boolean;
+  /** Downgrade agendado para o próximo ciclo. */
+  pendingPlanChange: { planCode: string; planName: string; effectiveOn: string | null } | null;
+  /** Diferença de troca de plano em aberto. */
+  openProration: { amountCents: number; dueDate: string | null; status: string } | null;
+  /** Cancelamento pedido (acesso até o fim do período pago). */
+  cancellation: { requestedAt: string; accessUntil: string | null } | null;
   /** Desconto em vigor (ou agendado) para as cobranças. */
   discount: {
     kind: "percent" | "fixed" | "price";
@@ -209,3 +216,45 @@ export async function previewCouponCode(planCode: string, code: string): Promise
   if (!response.ok) throw new Error(payload.mensagem || "Não foi possível conferir o cupom.");
   return payload as CouponPreview;
 }
+export interface PlanChangePreview {
+  kind: "upgrade" | "downgrade" | "lateral";
+  mode: "immediate_prorated" | "immediate_free" | "next_cycle";
+  fromPlan: { code: string; name: string };
+  toPlan: { code: string; name: string; priceCents: number };
+  prorationCents: number;
+  remainingDays: number;
+  cycleDays: number;
+  effectiveOn: string;
+  message: string;
+}
+
+async function billingCall<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(path, {
+    ...init,
+    headers: init?.body ? { "Content-Type": "application/json" } : undefined,
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(payload.mensagem || "Não foi possível concluir a operação.");
+  return payload.data as T;
+}
+
+/** Prévia da troca de plano (não grava nada). */
+export const previewPlanChange = (planCode: string) =>
+  billingCall<PlanChangePreview>("/api/billing/plan-change/preview", { method: "POST", body: JSON.stringify({ planCode }) });
+
+/** Troca o plano (upgrade agora com a diferença; downgrade agendado). */
+export const requestPlanChange = (planCode: string) =>
+  billingCall<PlanChangePreview & { charge: { id: string; dueDate: string | null } | null }>("/api/billing/plan-change", {
+    method: "POST",
+    body: JSON.stringify({ planCode }),
+  });
+
+/** Desiste do downgrade agendado. */
+export const cancelScheduledPlanChange = () => billingCall<{ canceled: boolean }>("/api/billing/plan-change", { method: "DELETE" });
+
+/** Cancela a assinatura no fim do período pago. */
+export const cancelSubscription = (reason: string) =>
+  billingCall<{ accessUntil: string | null }>("/api/billing/cancel", { method: "POST", body: JSON.stringify({ reason: reason || undefined }) });
+
+/** Desfaz o cancelamento antes do fim do período pago. */
+export const reactivateSubscription = () => billingCall<{ nextDueDate: string }>("/api/billing/reactivate", { method: "POST" });

@@ -5,7 +5,7 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    30/11/2026
- * VERSÃO:  1.0.0
+ * VERSÃO:  1.1.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Deixa a assinatura do Asaas de acordo com o preço efetivo (`modules/billing/pricing.ts`):
@@ -29,6 +29,7 @@
  *
  * CHANGELOG:
  * - [30/11/2026] v1.0.0: Criação.
+ * - [01/12/2026] v1.1.0: Downgrade agendado: cobranças a partir da data de efeito com o preço do plano novo.
  * =========================================================================================
  */
 
@@ -70,6 +71,8 @@ interface SubscriptionPricingRow {
   external_subscription_id: string | null;
   contracted_price_cents: number | null;
   courtesy_until: string | null;
+  pending_plan_id: string | null;
+  pending_plan_effective_on: string | null;
 }
 
 const OPEN = new Set(["PENDING", "OVERDUE"]);
@@ -133,7 +136,7 @@ export async function syncSubscriptionPricing(
 
   const { data: sub, error } = await admin
     .from("module_subscriptions")
-    .select("id, organization_id, module_slug, plan_id, provider, external_subscription_id, contracted_price_cents, courtesy_until")
+    .select("id, organization_id, module_slug, plan_id, provider, external_subscription_id, contracted_price_cents, courtesy_until, pending_plan_id, pending_plan_effective_on")
     .eq("organization_id", organizationId)
     .eq("module_slug", moduleSlug)
     .maybeSingle();
@@ -152,6 +155,17 @@ export async function syncSubscriptionPricing(
 
   const listCents = plan.price_cents as number;
   const rules = await loadDiscountRules(admin, organizationId, moduleSlug);
+
+  // Downgrade agendado: a partir da data de efeito, vale o preço do plano novo.
+  let pendingListCents: number | null = null;
+  if (row.pending_plan_id && row.pending_plan_effective_on) {
+    const { data: pendingPlan } = await admin.from("plans").select("price_cents").eq("id", row.pending_plan_id).maybeSingle();
+    pendingListCents = (pendingPlan?.price_cents as number | undefined) ?? null;
+  }
+  const priceFor = (date: string) =>
+    pendingListCents !== null && row.pending_plan_effective_on && date >= row.pending_plan_effective_on
+      ? priceOnDate(pendingListCents, rules, date)
+      : priceOnDate(listCents, rules, date);
   const courtesyEnd = courtesyEndDateOf(row.courtesy_until, now);
 
   const saveContracted = async (cents: number) => {
@@ -165,7 +179,7 @@ export async function syncSubscriptionPricing(
   };
 
   if (row.provider !== ASAAS_PROVIDER || !row.external_subscription_id) {
-    await saveContracted(priceOnDate(listCents, rules, today));
+    await saveContracted(priceFor(today));
     return report;
   }
 
@@ -177,7 +191,7 @@ export async function syncSubscriptionPricing(
   ]);
 
   if (remote.data.deleted || remote.data.status === "INACTIVE" || remote.data.status === "EXPIRED") {
-    await saveContracted(priceOnDate(listCents, rules, today));
+    await saveContracted(priceFor(today));
     return report;
   }
 
@@ -221,7 +235,7 @@ export async function syncSubscriptionPricing(
 
   for (const payment of payments) {
     if (!targets.has(payment.id) || deleted.has(payment.id) || !payment.dueDate) continue;
-    const desired = priceOnDate(listCents, rules, payment.dueDate);
+    const desired = priceFor(payment.dueDate);
     const current = typeof payment.value === "number" ? reaisToCents(payment.value) : null;
     if (current === desired || desired < MIN_CHARGE_CENTS) continue;
 
@@ -241,7 +255,7 @@ export async function syncSubscriptionPricing(
   }
 
   // 3. Assinatura: valor da próxima cobrança a ser gerada.
-  const nextPrice = priceOnDate(listCents, rules, nextDueDate);
+  const nextPrice = priceFor(nextDueDate);
   const remoteValue = typeof remote.data.value === "number" ? reaisToCents(remote.data.value) : null;
   if (remoteValue !== nextPrice && nextPrice >= MIN_CHARGE_CENTS) {
     await updateAsaasSubscriptionValue(callCtx, subscriptionId, centsToReais(nextPrice));

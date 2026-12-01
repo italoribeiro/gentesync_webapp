@@ -154,7 +154,7 @@ export async function getClientDetail(organizationId: string) {
     client.from("organization_members").select("user_id, role, created_at").eq("organization_id", organizationId).is("support_expires_at", null),
     client
       .from("module_subscriptions")
-      .select("status, provider, plan_id, contracted_price_cents, current_period_end, past_due_since, canceled_at, external_customer_id, external_subscription_id, free_run_id, free_load_claimed_at, free_load_completed_at, updated_at, courtesy_until, courtesy_plan_id, free_load_round, free_load_max_lives")
+      .select("status, provider, plan_id, contracted_price_cents, current_period_end, past_due_since, canceled_at, external_customer_id, external_subscription_id, free_run_id, free_load_claimed_at, free_load_completed_at, updated_at, courtesy_until, courtesy_plan_id, free_load_round, free_load_max_lives, pending_plan_id, pending_plan_effective_on, cancel_requested_at, cancel_reason")
       .eq("organization_id", organizationId)
       .eq("module_slug", MODULE)
       .maybeSingle(),
@@ -215,7 +215,7 @@ export async function getClientDetail(organizationId: string) {
 
   const lives = await countLivesInCycle(organizationId, MODULE);
 
-  const [discounts, planOptions, defaultFreeLives] = await Promise.all([
+  const [discounts, planOptions, defaultFreeLives, planChanges] = await Promise.all([
     client
       .from("subscription_discounts")
       .select("id, kind, percent_off, amount_off_cents, price_cents, source, starts_on, ends_on, apply_to_open_invoice, reason, created_at, canceled_at")
@@ -228,8 +228,15 @@ export async function getClientDetail(organizationId: string) {
       .eq("module_slug", MODULE)
       .order("sort_order"),
     readPlatformSetting("free_load_max_lives"),
+    client
+      .from("plan_changes")
+      .select("id, from_plan_id, to_plan_id, kind, origin, mode, effective_on, proration_cents, status, reason, created_at")
+      .eq("organization_id", organizationId)
+      .order("created_at", { ascending: false })
+      .limit(10),
   ]);
   if (discounts.error) throw discounts.error;
+  if (planChanges.error) throw planChanges.error;
   if (planOptions.error) throw planOptions.error;
 
   const courtesyPlanName = sub.data?.courtesy_plan_id
@@ -293,6 +300,33 @@ export async function getClientDetail(organizationId: string) {
         archived: Boolean(plan.archived_at),
       })),
       assignedPlans: await listPlanAssignments(organizationId),
+      currentPlanCode: ((planOptions.data ?? []).find((plan) => plan.id === sub.data?.plan_id)?.code as string | undefined) ?? null,
+      pendingPlanChange: sub.data?.pending_plan_id
+        ? {
+            planName:
+              ((planOptions.data ?? []).find((plan) => plan.id === sub.data?.pending_plan_id)?.name as string | undefined) ?? "Plano",
+            effectiveOn: (sub.data?.pending_plan_effective_on as string | null) ?? null,
+          }
+        : null,
+      cancellation: sub.data?.cancel_requested_at
+        ? { requestedAt: sub.data.cancel_requested_at as string, reason: (sub.data.cancel_reason as string | null) ?? null }
+        : null,
+      planChanges: (planChanges.data ?? []).map((change) => {
+        const nameOf = (id: unknown) =>
+          ((planOptions.data ?? []).find((plan) => plan.id === id)?.name as string | undefined) ?? "—";
+        return {
+          id: change.id as string,
+          from: nameOf(change.from_plan_id),
+          to: nameOf(change.to_plan_id),
+          kind: change.kind as string,
+          origin: change.origin as string,
+          mode: change.mode as string,
+          effectiveOn: change.effective_on as string,
+          prorationCents: change.proration_cents as number,
+          status: change.status as string,
+          createdAt: change.created_at as string,
+        };
+      }),
     },
   };
 }
