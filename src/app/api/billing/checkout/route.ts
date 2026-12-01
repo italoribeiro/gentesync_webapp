@@ -32,19 +32,22 @@ import { BillingError } from "@/lib/billing/errors";
 import { AsaasError } from "@/lib/billing/asaas/client";
 import { MODULE_SLUGS } from "@/modules/billing/module-access";
 
-const checkoutSchema = z.object({ planCode: z.string().min(1) });
+const checkoutSchema = z.object({
+  planCode: z.string().min(1),
+  couponCode: z.string().trim().max(40).nullable().optional(),
+});
 
 /**
  * POST /api/billing/checkout
- * Corpo: { planCode } (código do plano escolhido na tela de cobrança).
+ * Corpo: { planCode, couponCode? } (plano escolhido e cupom da primeira assinatura).
  */
 export async function POST(request: Request) {
   try {
     const ctx = await getActiveOrgContext();
     assertPermission(ctx.role, "billing:manage");
 
-    const { planCode } = checkoutSchema.parse(await request.json());
-    const result = await startCheckout(ctx, MODULE_SLUGS.COPARTICIPACAO, planCode);
+    const { planCode, couponCode } = checkoutSchema.parse(await request.json());
+    const result = await startCheckout(ctx, MODULE_SLUGS.COPARTICIPACAO, planCode, couponCode || null);
     return NextResponse.json({ status: "SUCESSO", ...result });
   } catch (error) {
     const guarded = guardErrorResponse(error);

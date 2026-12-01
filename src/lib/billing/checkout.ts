@@ -32,7 +32,7 @@
  * - [29/11/2026] v2.1.0: Prazo do 1º vencimento vem de `billing_settings.first_due_days`; grava o
  *   valor contratado (`contracted_price_cents`).
  * - [30/11/2026] v2.2.0: Valor com o desconto da empresa (`modules/billing/pricing.ts`).
- * - [01/12/2026] v2.3.0: Campanha em vigor aplicada à nova assinatura (`lib/billing/offers.ts`).
+ * - [01/12/2026] v2.3.0: Campanha em vigor e cupom (primeira assinatura) aplicados à nova assinatura.
  * =========================================================================================
  */
 
@@ -65,7 +65,12 @@ import { chargeStatusFromAsaas } from "@/modules/billing/billing-state";
 import { syncModuleSubscription } from "@/lib/billing/sync";
 import { readPlatformSetting } from "@/lib/billing/settings";
 import { loadDiscountRules, syncSubscriptionPricingSafely } from "@/lib/billing/pricing-sync";
-import { applyCampaignToNewSubscription, resetPendingOffers } from "@/lib/billing/offers";
+import {
+  applyCampaignToNewSubscription,
+  applyCouponToNewSubscription,
+  evaluateCoupon,
+  resetPendingOffers,
+} from "@/lib/billing/offers";
 import { MIN_CHARGE_CENTS, priceOnDate } from "@/modules/billing/pricing";
 
 export { BillingError };
@@ -80,6 +85,8 @@ export interface CheckoutResult {
   reused: boolean;
   /** Campanha aplicada à nova assinatura (se houver). */
   campaignName?: string | null;
+  /** Cupom aplicado à nova assinatura (se houver). */
+  couponCode?: string | null;
 }
 
 const PROFILE_COLUMNS =
@@ -94,7 +101,8 @@ const PROFILE_COLUMNS =
 export async function startCheckout(
   ctx: ActiveOrgContext,
   moduleSlug: string,
-  planCode: string
+  planCode: string,
+  couponCode: string | null = null
 ): Promise<CheckoutResult> {
   const admin = createAdminClient();
   const callCtx: AsaasCallContext = {
@@ -115,6 +123,12 @@ export async function startCheckout(
       "Este plano é sob consulta. Entre em contato com o comercial para contratar.",
       422
     );
+  }
+
+  // 1b. Cupom: confere antes de qualquer alteração (erro claro, sem mexer na assinatura atual).
+  if (couponCode) {
+    const { problem } = await evaluateCoupon(admin, ctx.organizationId, moduleSlug, plan.id, couponCode);
+    if (problem) throw new BillingError(problem, 422);
   }
 
   // 2. Acesso atual e linha da assinatura.
@@ -171,7 +185,8 @@ export async function startCheckout(
       (payment) => payment.status === "PENDING" || payment.status === "OVERDUE"
     );
 
-    if (open && subscription.plan_id === plan.id) {
+    // Mesmo plano e sem cupom novo: reaproveita a fatura em aberto. Com cupom, recria para aplicá-lo.
+    if (open && subscription.plan_id === plan.id && !couponCode) {
       return {
         invoiceUrl: open.invoiceUrl ?? null,
         dueDate: open.dueDate ?? null,
@@ -215,6 +230,9 @@ export async function startCheckout(
     { id: plan.id, priceCents: plan.priceCents },
     firstDueDate
   );
+  const coupon = couponCode
+    ? await applyCouponToNewSubscription(admin, ctx.organizationId, moduleSlug, plan.id, couponCode, firstDueDate)
+    : null;
   const discountRules = await loadDiscountRules(admin, ctx.organizationId, moduleSlug);
   const priceCents = Math.max(MIN_CHARGE_CENTS, priceOnDate(plan.priceCents, discountRules, firstDueDate));
 
@@ -275,6 +293,7 @@ export async function startCheckout(
     planName: plan.name,
     reused: false,
     campaignName,
+    couponCode: coupon?.code ?? null,
   };
 }
 

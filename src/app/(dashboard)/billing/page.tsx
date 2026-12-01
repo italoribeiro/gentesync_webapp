@@ -7,7 +7,7 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    28/11/2026
- * VERSÃO:  4.2.0
+ * VERSÃO:  4.3.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Orquestra a tela de cobrança do módulo Coparticipação: carrega o resumo, dispara o checkout
@@ -25,10 +25,12 @@
  * - [28/11/2026] v4.0.0: Escolha do plano por vidas (`PlanSelector`); checkout recebe o plano.
  * - [29/11/2026] v4.1.0: Pagamento no site (`PaymentPanel`: Pix e boleto; cartão no Asaas).
  * - [30/11/2026] v4.2.0: Avisos de cortesia e desconto; sem painel de pagamento durante a cortesia.
+ * - [01/12/2026] v4.3.0: Cupom na primeira assinatura (`CouponField`); links `?plano=` e `?cupom=`.
  * =========================================================================================
  */
 
 import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { CheckCircle2, Lock } from "lucide-react";
 import { AlertBanner } from "@/components/alert-banner";
 import { PageHeader } from "@/components/page-header";
@@ -45,9 +47,12 @@ import {
 } from "@/modules/billing/billing-labels";
 import {
   fetchBillingSummary,
+  previewCouponCode,
   requestCheckout,
   type BillingSummary,
+  type CouponPreview,
 } from "@/services/billing.service";
+import { CouponField } from "./components/CouponField";
 
 export default function BillingPage() {
   const [summary, setSummary] = useState<BillingSummary | null>(null);
@@ -55,7 +60,13 @@ export default function BillingPage() {
   const [error, setError] = useState<string | null>(null);
   const [paying, setPaying] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  const [chosenCode, setChosenCode] = useState<string | null>(null);
+  const searchParams = useSearchParams();
+  // Links de divulgação: `?plano=<código>` pré-seleciona o plano; `?cupom=<código>` preenche o cupom.
+  const [chosenCode, setChosenCode] = useState<string | null>(() => searchParams.get("plano"));
+  const [couponInput, setCouponInput] = useState(() => (searchParams.get("cupom") ?? "").toUpperCase());
+  const [appliedCoupon, setAppliedCoupon] = useState<string | null>(null);
+  const [couponPreview, setCouponPreview] = useState<CouponPreview | null>(null);
+  const [checkingCoupon, setCheckingCoupon] = useState(false);
   /** Incrementado a cada checkout, para o painel de pagamento recarregar a fatura. */
   const [checkoutCount, setCheckoutCount] = useState(0);
 
@@ -93,6 +104,28 @@ export default function BillingPage() {
    * Cria (ou retoma) a assinatura do plano escolhido. O pagamento é feito no painel "Pagar fatura"
    * (Pix e boleto no site; cartão na página do Asaas).
    */
+  /** Troca de plano: o cupom precisa ser conferido de novo para o plano novo. */
+  function handleSelectPlan(code: string) {
+    setChosenCode(code);
+    setAppliedCoupon(null);
+    setCouponPreview(null);
+  }
+
+  async function handleApplyCoupon() {
+    if (!selectedCode || !couponInput.trim()) return;
+    setCheckingCoupon(true);
+    try {
+      const preview = await previewCouponCode(selectedCode, couponInput.trim());
+      setCouponPreview(preview);
+      setAppliedCoupon(preview.valid ? couponInput.trim() : null);
+    } catch (err) {
+      setCouponPreview({ valid: false, message: err instanceof Error ? err.message : "Falha ao conferir o cupom.", firstChargeCents: null, offerLabel: null });
+      setAppliedCoupon(null);
+    } finally {
+      setCheckingCoupon(false);
+    }
+  }
+
   async function handleCheckout() {
     if (!selectedCode) return;
     setPaying(true);
@@ -100,7 +133,7 @@ export default function BillingPage() {
     setNotice(null);
 
     try {
-      const result = await requestCheckout(selectedCode);
+      const result = await requestCheckout(selectedCode, appliedCoupon);
       setNotice(
         result.reused
           ? "Você já possui uma fatura em aberto deste plano. Pague pelo painel abaixo."
@@ -190,7 +223,27 @@ export default function BillingPage() {
         showPayButton={!isActive && !awaitingPayment}
         canManageBilling={summary.canManageBilling}
         paying={paying}
-        onSelect={setChosenCode}
+        onSelect={handleSelectPlan}
+        extra={
+          summary.couponEligible && summary.canManageBilling && !isActive ? (
+            <CouponField
+              value={couponInput}
+              onChange={(value) => {
+                setCouponInput(value);
+                setCouponPreview(null);
+              }}
+              onApply={handleApplyCoupon}
+              onClear={() => {
+                setAppliedCoupon(null);
+                setCouponPreview(null);
+                setCouponInput("");
+              }}
+              checking={checkingCoupon}
+              appliedCode={appliedCoupon}
+              preview={couponPreview}
+            />
+          ) : null
+        }
         onCheckout={handleCheckout}
       />
 

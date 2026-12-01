@@ -26,6 +26,7 @@
  * =========================================================================================
  */
 
+import type { ReactNode } from "react";
 import { CheckCircle2, CreditCard, ShieldCheck, Sparkles } from "lucide-react";
 import { ViewCard } from "@/components/view-card";
 import { StatusPill } from "@/components/status-pill";
@@ -48,6 +49,8 @@ interface PlanSelectorProps {
   paying: boolean;
   onSelect: (code: string) => void;
   onCheckout: () => void;
+  /** Conteúdo extra antes do botão (ex.: campo de cupom). */
+  extra?: ReactNode;
 }
 
 export function PlanSelector({
@@ -63,6 +66,7 @@ export function PlanSelector({
   paying,
   onSelect,
   onCheckout,
+  extra,
 }: PlanSelectorProps) {
   const selected = plans.find((plan) => plan.code === selectedCode) ?? null;
   const hasConsultPlan = plans.some((plan) => !plan.checkoutEnabled);
@@ -122,6 +126,8 @@ export function PlanSelector({
             </li>
           ))}
         </ul>
+
+        {extra}
 
         <div className="pt-2 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div className="space-y-1">

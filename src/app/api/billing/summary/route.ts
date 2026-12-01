@@ -22,7 +22,8 @@
  * - [28/11/2026] v2.0.0: Devolve o catálogo de planos (escolha do usuário), o plano atual e a
  *   sugestão pela faixa declarada, no lugar do plano único.
  * - [30/11/2026] v2.1.0: Informa cortesia (`courtesyUntil`) e desconto em vigor ou agendado (`discount`).
- * - [01/12/2026] v2.2.0: `plans` = cartões da vitrine (públicos + privados liberados, com campanha).
+ * - [01/12/2026] v2.2.0: `plans` = cartões da vitrine (públicos + privados liberados, com campanha);
+ *   `couponEligible` (cupom só na primeira assinatura).
  * =========================================================================================
  */
 
@@ -33,6 +34,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { hasPermission } from "@/lib/rbac";
 import { getPlanById, suggestPlanForOrganization } from "@/lib/billing/plans";
 import { loadPlanCardsFor } from "@/lib/billing/public-catalog";
+import { hasEverPaid } from "@/lib/billing/offers";
 import { MODULE_SLUGS } from "@/modules/billing/module-access";
 import { io } from "next/cache";
 import { loadDiscountRules } from "@/lib/billing/pricing-sync";
@@ -108,6 +110,8 @@ export async function GET() {
         : null,
       charges: chargesResult.data ?? [],
       courtesyUntil,
+      // Cupom só na primeira assinatura (a empresa nunca teve cobrança confirmada).
+      couponEligible: !(await hasEverPaid(admin, ctx.organizationId)),
       discount: discount
         ? {
             kind: discount.kind,

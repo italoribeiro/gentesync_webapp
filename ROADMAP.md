@@ -54,6 +54,7 @@
 - [x] **Fase 5 A–C — painel `/admin`**: base com MFA, parâmetros, planos e preços, clientes, controle do Asaas, auditoria
 - [x] **Fase 5 D**: entrar no sistema do cliente (modo suporte, proprietário por 2 horas, auditado)
 - [x] **Fase 5 E**: desconto por cliente, cortesia, carga grátis extra
+- [x] **Fase 6 — planos dinâmicos, campanhas e cupons** (CRUD de planos, público/privado, vitrine reutilizável para a home, campanhas por período e público, cupons na primeira assinatura)
 - [ ] **Troca de plano pelo admin** (junto com a Fase 4)
 - [ ] ~~Fase 5 (escopo original)~~: administradores com MFA, parâmetros, planos e preços (valem para as assinaturas atuais no próximo ciclo), clientes, controle do Asaas, entrar no cliente (acesso de suporte temporário, com registro), descontos por cliente e cortesia
 - [ ] **Fase 4 — upgrade (diferença proporcional) e downgrade (próximo ciclo)**

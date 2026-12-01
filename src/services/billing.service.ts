@@ -5,7 +5,7 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    28/11/2026
- * VERSÃO:  2.2.0
+ * VERSÃO:  2.3.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Cliente HTTP tipado da tela `/billing`: resumo de cobrança, checkout e verificação de pagamento.
@@ -20,6 +20,7 @@
  * - [28/11/2026] v2.0.0: Catálogo de planos por vidas; `requestCheckout(planCode)`.
  * - [29/11/2026] v2.1.0: Pagamento no site (`fetchOpenCharge`, `fetchPixPayment`, `fetchBoletoPayment`).
  * - [30/11/2026] v2.2.0: `courtesyUntil` e `discount` no resumo.
+ * - [01/12/2026] v2.3.0: Cartões da vitrine, cupom (`previewCouponCode`, `requestCheckout(plan, cupom)`).
  * =========================================================================================
  */
 
@@ -64,6 +65,8 @@ export interface BillingSummary {
   charges: BillingCharge[];
   /** Cortesia em vigor até este instante (exclusivo); nulo sem cortesia. */
   courtesyUntil: string | null;
+  /** A empresa pode usar cupom (primeira assinatura). */
+  couponEligible: boolean;
   /** Desconto em vigor (ou agendado) para as cobranças. */
   discount: {
     kind: "percent" | "fixed" | "price";
@@ -100,11 +103,11 @@ export async function fetchBillingSummary(): Promise<BillingSummary> {
 /**
  * Inicia (ou retoma) o checkout do plano escolhido e devolve o link da fatura.
  */
-export async function requestCheckout(planCode: string): Promise<CheckoutResponse> {
+export async function requestCheckout(planCode: string, couponCode: string | null = null): Promise<CheckoutResponse> {
   const response = await fetch("/api/billing/checkout", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ planCode }),
+    body: JSON.stringify({ planCode, couponCode }),
   });
   const payload = await response.json();
 
@@ -185,4 +188,24 @@ export function fetchPixPayment(): Promise<PixPayment> {
 /** Linha digitável e PDF do boleto da cobrança em aberto. */
 export function fetchBoletoPayment(): Promise<BoletoPayment> {
   return fetchPayment<BoletoPayment>("boleto");
+}
+export interface CouponPreview {
+  valid: boolean;
+  message: string;
+  firstChargeCents: number | null;
+  offerLabel: string | null;
+}
+
+/**
+ * Confere um cupom para o plano escolhido (não grava nada).
+ */
+export async function previewCouponCode(planCode: string, code: string): Promise<CouponPreview> {
+  const response = await fetch("/api/billing/coupon", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ planCode, code }),
+  });
+  const payload = await response.json();
+  if (!response.ok) throw new Error(payload.mensagem || "Não foi possível conferir o cupom.");
+  return payload as CouponPreview;
 }

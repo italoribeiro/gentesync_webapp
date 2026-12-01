@@ -14,10 +14,10 @@
 > como público: nunca escreva
 > pessoais ou dados reais de clientes.
 
-**Última atualização do contexto:** 01/12/2026. Fases 1, 2 e 3 concluídas; **painel de administração (Fase 5) completo
-(A a E)**: base com MFA, parâmetros, planos e preços, clientes, controle do Asaas, modo suporte, desconto, cortesia e carga
-grátis extra. **Próximo trabalho: Fase 4** (upgrade/downgrade pelo cliente + troca de plano pelo admin). Veja "Onde o
-trabalho parou" (seção 2).
+**Última atualização do contexto:** 01/12/2026. Fases 1, 2, 3 e 5 concluídas, mais **planos dinâmicos, campanhas e cupons**
+("Fase 6", seção 10). Commits locais ainda **não enviados** (o usuário pediu para deixar o push para depois): `472de77`,
+`ee7ea13`, `8d0657c` e o da etapa 3. **Próximo trabalho: Fase 4** (upgrade/downgrade pelo cliente + troca de plano pelo
+admin). Veja "Onde o trabalho parou" (seção 2).
 
 ---
 
@@ -98,20 +98,21 @@ TypeScript (seção 18).
 | **Fase 5 A–C** — painel `/admin`: administradores com MFA, parâmetros, planos e preços (propagação ao próximo ciclo), clientes, controle do Asaas, auditoria imutável | ✅ Pronto, testado com MFA real (TOTP calculado no teste) e sessão real |
 | **Fase 5 D** — entrar no sistema do cliente (modo suporte, proprietário por 2 h, prazo imposto pelo banco) | ✅ Pronto, 22 verificações ponta a ponta |
 | **Fase 5 E** — desconto, cortesia, carga grátis extra (migration 009, preço efetivo por vencimento) | ✅ Pronto, testado no sandbox (valores conferidos no Asaas) |
+| **Fase 6** — planos dinâmicos (CRUD, público/privado, destaque, vitrine reutilizável), campanhas e cupons | ✅ Pronto (3 etapas, commits locais), testado ponta a ponta com checkout real no sandbox |
 | **Fase 4** — upgrade/downgrade pelo cliente + troca de plano pelo admin | ❌ **Próximo trabalho** |
 | Teste de pagamento ponta a ponta | ✅ 29/11/2026: Pix pago no painel do sandbox; webhook `PAYMENT_RECEIVED` processado, cobrança `confirmed`, assinatura `active` e módulo liberado sozinho |
 | Preços reais, tela de administrador de billing, estorno/chargeback, Asaas produção, NFS-e, Pix Automático | ❌ Backlog |
 
 ### Onde o trabalho parou
-Em 01/12/2026 o painel de administração ficou completo com a subfase E (desconto, cortesia, carga grátis extra), sobre uma
-regra central de preço por data de vencimento (`modules/billing/pricing.ts` + `lib/billing/pricing-sync.ts`). Validado com
-`tsc`, `eslint`, `next build` e um teste ponta a ponta no sandbox (desconto 20% e R$ 30, encerramento, cortesia, renovação,
-fim antecipado, carga extra), com os valores conferidos direto no Asaas. **Próximo passo: Fase 4** (upgrade imediato com
-diferença proporcional, downgrade no próximo ciclo; o painel reaproveita para a troca de plano pelo admin). **Conferir:** depois
-do teste, a assinatura da empresa de teste ficou ACTIVE com próximo vencimento 01/01/2027, mas o Asaas ainda não tinha
-regerado a cobrança de janeiro (a original foi removida pela cortesia de teste). Ver no dia seguinte se apareceu; se não,
-investigar quando o Asaas gera a próxima cobrança após mudar `nextDueDate`. A empresa de teste também ficou com
-`free_load_round = 1` e `free_load_max_lives = 80` (sem efeito enquanto a assinatura estiver ativa).
+Em 01/12/2026 ficou pronta a "Fase 6" (seção 10): planos dinâmicos (etapa 1), campanhas (etapa 2) e cupons (etapa 3), cada
+etapa com commit local. **Nada disso foi enviado à `main` ainda** (o usuário pediu o push depois): faltam `472de77` (ações
+comerciais), `ee7ea13`, `8d0657c` e o commit da etapa 3. Antes do push: Build Gate (já passou) e perguntar ao usuário.
+**Próximo passo:** Fase 4 (upgrade com diferença proporcional, downgrade no próximo ciclo; troca de plano pelo admin).
+Também: o Italo vai refatorar a home e usar o componente `PlansShowcase` (guia na seção 10). Dados de teste novos: empresa
+"EMPRESA TESTE 2 (CUPOM)" (CNPJ fictício 11.444.777/0001-61, login `levisys.sistema+teste2@gmail.com`, senha gerada no
+teste e guardada fora do repositório em `%TEMP%\gs_teste2.json`), sem assinatura ativa (a do teste foi removida no Asaas),
+com 1 uso do cupom de teste `BEMVINDO20` (pausado) e a campanha de teste "Lancamento" encerrada. Ainda conferir se o Asaas
+regerou a cobrança de janeiro da empresa de teste 1 (ver seção 15).
 ---
 
 ## 3. Ambientes e acessos (sem segredos)
@@ -181,11 +182,13 @@ src/
 │   └── page.tsx robots.ts sitemap.ts manifest.ts layout.tsx   # Landing + SEO
 ├── components/                       # Widgets compartilhados (kebab-case): view-card, alert-banner, status-pill, page-header,
 │                                     #   empty-state, sidebar-nav-link, sidebar-module-group, dashboard-sidebar,
-│                                     #   copy-field, segmented-control, data-table, kpi-card
+│                                     #   copy-field, segmented-control, data-table, kpi-card, side-panel
+│   └── plans/                        #   plan-card, plan-grid, plans-showcase (vitrine reutilizável: home, cobrança, painel)
 ├── app/admin/                        # Painel da plataforma: mfa/ (2ª etapa) e (painel)/ (layout com guarda + telas)
 ├── app/api/admin/                    # APIs do painel (overview, settings, plans, clients, clients/[id], sync, support, monitor, security-log)
 ├── app/api/support/exit/             # Sair do modo suporte (chamado pela faixa no sistema do cliente)
-├── lib/admin/                        # guard, route, audit, settings, plans, clients, monitor, overview, support, commercial
+├── lib/admin/                        # guard, route, audit, settings, plans, clients, monitor, overview, support, commercial,
+│                                     #   campaigns, coupons
 ├── modules/admin/                    # settings-registry, price-change, overview, admin-labels (puros)
 ├── lib/
 │   ├── supabase/{client,server,admin}.ts   # server.ts: createClient (com io()) e getActiveOrgContext
@@ -207,7 +210,7 @@ src/
 scripts/register-asaas-webhook.mjs    # Provisionamento do webhook (idempotente; --apply)
 scripts/grant-platform-admin.mjs      # Concede/retira acesso ao /admin (ensaio por padrão; --create, --revoke, --apply)
 scripts/apply-migration.mjs           # Aplica migration pela Management API: ensaio por padrão, --apply para gravar
-supabase/migrations/001..009_*.sql    # Ver seção 6
+supabase/migrations/001..010_*.sql    # Ver seção 6
 vercel.json                           # Cron diário
 ```
 
@@ -222,6 +225,12 @@ vercel.json                           # Cron diário
   `trial_ends_at`, `create_tenant_for_user`) está dentro da 001.
 - `003_security_hardening.sql`: remove `authenticated_insert_organizations` e `authenticated_insert_own_membership`.
 - `004_billing_foundation.sql`: tabelas de billing, triggers de imutabilidade, RLS e `claim_free_load`.
+- `010_dynamic_plans_marketing.sql` (**aplicada em 01/12/2026**): `plans` com `employee_range_code` opcional (removido o
+  índice "um plano ativo por faixa"), `description`, `features text[]`, `is_public`, `highlight_label`, `archived_at`,
+  `created_by`; política de leitura de `plans` para autenticados = ativos, públicos e não arquivados; `plan_assignments`
+  (plano privado por empresa); `marketing_campaigns`; `coupons` + `coupon_redemptions` (um uso por empresa);
+  `subscription_discounts` com `kind = price` (preço promocional), `price_cents`, `source` (admin|campaign|coupon),
+  `campaign_id`, `coupon_id`.
 - `009_commercial_actions.sql` (**aplicada em 30/11/2026**): `subscription_discounts` (desconto por empresa/módulo: `kind`
   percent|fixed, `percent_off`/`amount_off_cents`, janela de vencimentos `[starts_on, ends_on)`, `apply_to_open_invoice`,
   motivo, quem criou/encerrou; só `service_role`); `module_subscriptions.courtesy_until`, `courtesy_plan_id`,
@@ -259,6 +268,9 @@ vercel.json                           # Cron diário
 | `billing_settings` | Chave/valor editável pelo painel (catálogo `modules/admin/settings-registry.ts`): `grace_days_past_due = 5`, `free_load_max_lives = 50`, `first_due_days = 3` |
 | `platform_admins` | Administradores do painel `/admin` (`user_id`, `label`). Só `service_role`. Gerenciar com `scripts/grant-platform-admin.mjs` |
 | `platform_audit_logs` | Toda alteração feita pelo painel: `admin_user_id`, `action`, `target_type/id`, `organization_id`, `before_data`, `after_data`, `reason`. **UPDATE/DELETE bloqueados por trigger.** Contém linhas dos testes automáticos de 30/11/2026 (`setting.update` first_due_days 4↔3, `plan.update` copart_51_200 199↔209, `client.sync`, `mfa.*`) |
+| `plan_assignments` | Planos privados liberados por empresa. Só `service_role` |
+| `marketing_campaigns` | Campanhas: oferta (`percent`/`fixed`/`price`), `plan_ids` (nulo = todos), `[starts_on, ends_on]` (inclusive), `audience` (new / new_and_existing), `duration_months`, `ended_at`. Só `service_role` |
+| `coupons`, `coupon_redemptions` | Cupons (código em maiúsculas, validade, `max_redemptions`, `duration_months`, `plan_ids`) e usos (único por cupom e empresa). Só `service_role` |
 | `subscription_discounts` | Descontos por empresa (histórico completo; encerrar = antecipar `ends_on`). Só `service_role` |
 | `plan_usage_lives` | Vidas admitidas no plano: `(organization_id, module_slug, cycle_key, life_key, reference_key)` único. Vidas usadas no ciclo = `count(distinct life_key)`. Só `service_role` |
 | `billing_events` | Webhooks recebidos; único `(provider, external_event_id)` (idempotência); `processed_at`, `processing_error` |
@@ -502,6 +514,47 @@ autenticador novo num usuário que já tem um exige sessão `aal2`.
   forçar sincronização, entrar no cliente); planos e preços; descontos; parâmetros (`billing_settings`); controle do Asaas
   (`billing_events` com reprocessamento, `billing_provider_requests`, cobranças divergentes). Toda ação registrada (quem,
   o quê, cliente, antes/depois). Fazer em subfases com commit por subfase.
+
+**Fase 6 ✅ — planos dinâmicos, campanhas e cupons (01/12/2026).** Decisões do usuário: planos criados pelo admin (o Italo
+quer mais opções); indicador de ativo; campanha "do dia X ao dia Y"; cupom; **campanha: o admin escolhe o público (só novas
+ou novas e atuais)**; **quem entra mantém a oferta por N meses**; **cupom só na primeira assinatura**; **campanha e cupom não
+se somam, vale o maior**; **plano privado faz sentido**; planos componentizados para a home do Italo.
+- **Planos** (`lib/admin/plans.ts`, `lib/billing/plans.ts` v3): à venda (ativo), venda pelo site (senão "sob consulta"),
+  público/privado (`plan_assignments`), selo de destaque, descrição, benefícios, ordem, faixa sugerida (opcional). Excluir só
+  nunca usado (assinatura, cortesia, cobrança, liberação ou campanha); senão arquivar (sai da venda; quem assina continua).
+  Duplicar cria cópia fora da venda. Código gerado do nome (`modules/admin/plan-rules.ts`).
+- **Vitrine** (`modules/billing/plan-catalog.ts` puro; `lib/billing/public-catalog.ts`): cartões com a melhor campanha em
+  vigor ("de R$ 199 por R$ 149 até 31/12, por 3 meses"). Visitante: só públicos, em cache (`"use cache"`, `cacheLife("minutes")`,
+  tag `plan-catalog`, invalidada por `revalidatePlanCatalog()` a cada mudança no painel). Empresa logada: públicos + privados
+  liberados, sem cache (o `/api/billing/summary` devolve `plans` = cartões).
+- **Componentes para a home (guia para o Italo):**
+  ```tsx
+  import { PlansShowcase } from "@/components/plans/plans-showcase";
+  <PlansShowcase />                                    // título, subtítulo e cartões com CTA "Começar agora" → /login?plano=<código>
+  <PlansShowcase title="Escolha seu plano" ctaHrefTemplate="/login?plano={plan}" ctaLabel="Assinar" compact />
+  ```
+  `PlansShowcase` é Server Component, busca os dados sozinho e tem `Suspense` com esqueleto. Para outra disposição:
+  `loadPublicPlanCards()` (server) + `PlanGrid` (`mode="cta"`, `ctaHrefTemplate`) ou `PlanCard`. Fora do React:
+  `GET /api/public/plans` (sem login; só planos públicos). Na tela de cobrança, `?plano=<código>` pré-seleciona o plano.
+- **Campanhas** (`lib/admin/campaigns.ts`): preço promocional, % ou R$; um, vários ou todos os planos; período; público;
+  duração. Novas assinaturas: aplicada no checkout (`lib/billing/offers.ts`, desconto `source = campaign` a partir do 1º
+  vencimento por N meses). Atuais (se escolhido): aplicada na criação, a partir do próximo ciclo e não antes do início.
+  Encerrar: sai da vitrine; ofertas não iniciadas canceladas; as em curso seguem. Validações: não abaixo de R$ 5,00 em nenhum
+  plano; preço promocional menor que o do plano.
+- **Cupons** (`modules/billing/coupons.ts` puro, `lib/admin/coupons.ts`, `lib/billing/offers.ts`): % ou R$, planos, validade,
+  limite de usos, duração (ou sem prazo). Só na primeira assinatura (empresa sem cobrança confirmada), um uso por empresa.
+  O cliente confere em `/billing` (`CouponField`, `POST /api/billing/coupon`, mostra a 1ª cobrança e avisa quando a campanha
+  é melhor) e o checkout registra (`couponCode`; cupom inválido é recusado antes de mexer na assinatura). Link de divulgação:
+  `/billing?cupom=CODIGO` (botão no painel). Pausar/reativar; excluir só nunca usado.
+- **Troca de plano antes de pagar:** as ofertas da tentativa anterior (campanha, cupom e o uso do cupom) são desfeitas e
+  reaplicadas para o novo plano (`resetPendingOffers`).
+- **Regra de preço:** `bestDiscountOn` = o desconto que deixa a cobrança mais barata naquela data (admin, campanha e cupom não
+  se somam); `kind = price` = preço promocional (nunca acima do preço do plano). O desconto manual do admin encerra só
+  descontos manuais anteriores.
+- **Tela** `/admin/plans` ("Planos e promoções"): abas Planos (tabela compacta, ações na linha, painel lateral `SidePanel`,
+  "Ver como o cliente vê"), Campanhas e Cupons. Ficha do cliente: cartão "Planos privados".
+- **Testes (01/12/2026):** 27 verificações do CRUD de planos, 22 de campanhas e 26 de cupons/checkout, com sessões reais e
+  valores conferidos no Asaas (cupom 20% → 1ª cobrança R$ 79,20; troca para o plano com campanha → R$ 149).
 
 **Fase 4 ❌ — upgrade/downgrade.** Migration 007 (ou junto da 006): `module_subscriptions.pending_plan_id`,
 `pending_plan_effective_at`; `billing_expected_charges.charge_kind` (ex.: `subscription`, `proration`) e ajustar o índice único
@@ -777,6 +830,10 @@ Documentação do legado: `C:\git_gentesync\gentesync\CONTEXTO_PROJETO.md` (WAR 
 ---
 
 ## 19. Changelog do contexto
+
+- **2026-12-01 (planos dinâmicos, campanhas e cupons)** — Fase 6 em 3 etapas: migration 010, CRUD de planos com indicadores
+  e planos privados, vitrine reutilizável para a home (`PlansShowcase`), campanhas e cupons; vale só o maior desconto.
+  Commits locais, push adiado pelo usuário. Empresa de teste 2 criada.
 
 - **2026-12-01 (ações comerciais)** — Subfase E do painel: migration 009, preço efetivo por vencimento, desconto (próximo
   ciclo ou fatura em aberto), cortesia com suspensão da cobrança no Asaas, carga grátis extra; avisos ao cliente.

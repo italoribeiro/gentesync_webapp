@@ -27,6 +27,7 @@ import type { AdminSettingView } from "@/lib/admin/settings";
 import type { AdminPlanView, PlanInput, PlanPatch, PriceChangeReport } from "@/lib/admin/plans";
 import type { PlanCardView } from "@/modules/billing/plan-catalog";
 import type { AdminCampaignView, CampaignInput } from "@/lib/admin/campaigns";
+import type { AdminCouponView, CouponInput } from "@/lib/admin/coupons";
 import type { AdminClientDetail, AdminClientRow } from "@/lib/admin/clients";
 import type { BillingMonitorData } from "@/lib/admin/monitor";
 import type { SyncResult } from "@/lib/billing/sync";
@@ -42,6 +43,7 @@ export type {
   PlanInput,
   PlanCardView,
   AdminCampaignView,
+  AdminCouponView,
 };
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
@@ -158,5 +160,19 @@ export const endAdminCampaign = (id: string, reason?: string) =>
     method: "POST",
     body: JSON.stringify({ reason }),
   });
+
+export const fetchAdminCoupons = () => call<AdminCouponView[]>("/api/admin/coupons");
+
+export const createAdminCoupon = (input: Omit<CouponInput, "reason"> & { reason?: string }) =>
+  call<AdminCouponView>("/api/admin/coupons", { method: "POST", body: JSON.stringify(input) });
+
+export const setAdminCouponActive = (id: string, isActive: boolean) =>
+  call<{ isActive: boolean }>(`/api/admin/coupons/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body: JSON.stringify({ isActive }),
+  });
+
+export const deleteAdminCoupon = (id: string) =>
+  call<{ deleted: boolean }>(`/api/admin/coupons/${encodeURIComponent(id)}`, { method: "DELETE" });
 
 export const fetchBillingMonitor = () => call<BillingMonitorData>("/api/admin/monitor");

@@ -158,3 +158,14 @@ const PLAN_SITUATION: Record<string, Presentation> = {
 export function planSituationPresentation(situation: string): Presentation {
   return PLAN_SITUATION[situation] ?? { label: situation, tone: "neutral" };
 }
+const COUPON_SITUATION: Record<string, Presentation> = {
+  scheduled: { label: "Agendado", tone: "info" },
+  active: { label: "Valendo", tone: "success" },
+  paused: { label: "Pausado", tone: "neutral" },
+  expired: { label: "Expirado", tone: "neutral" },
+  exhausted: { label: "Esgotado", tone: "warning" },
+};
+
+export function couponSituationPresentation(situation: string): Presentation {
+  return COUPON_SITUATION[situation] ?? { label: situation, tone: "neutral" };
+}
