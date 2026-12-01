@@ -226,9 +226,12 @@ vercel.json                           # Cron diário
 
 ### Migrations (aplicadas manualmente, nesta ordem)
 - `001_initial_gentesync.sql`: `organizations`, `organization_members`, `rm_connections`, `unimed_staging`, RLS e
-  `user_organization_ids()`. **O arquivo também contém, colado no fim, o conteúdo que deveria ser da 002.**
-- `002_saas_onboarding_runs.sql`: **arquivo vazio** (0 bytes). Seu conteúdo (`agent_runs`, `subscription_status`,
-  `trial_ends_at`, `create_tenant_for_user`) está dentro da 001.
+  `user_organization_ids()` (estrutura inicial; corrigida em 02/12/2026: o trecho da 002 que estava colado no fim saiu).
+- `002_saas_onboarding_runs.sql` (**reescrita em 02/12/2026**; estava vazia): `agent_runs`, `create_tenant_for_user`, colunas
+  de assinatura legadas e de cadastro em `organizations`, colunas de lote/sincronização em `unimed_staging`, `audit_logs`,
+  políticas de leitura `select_own_organization`/`select_own_membership`, permissões das tabelas base (`anon` sem acesso) e a
+  RLS automática (`rls_auto_enable` + gatilho `ensure_rls`). Tudo isso existia só no banco real. Tolerante a rodar de novo
+  (não desfaz a política da 008).
 - `003_security_hardening.sql`: remove `authenticated_insert_organizations` e `authenticated_insert_own_membership`.
 - `004_billing_foundation.sql`: tabelas de billing, triggers de imutabilidade, RLS e `claim_free_load`.
 - `012_rls_staging_rm_by_role.sql` (**aplicada em 02/12/2026**): RLS por papel. `unimed_staging`: leitura para membro ativo,
@@ -265,9 +268,14 @@ vercel.json                           # Cron diário
   `plans.sort_order`; renomeia os planos para "Coparticipação · até N vidas". Aplicar migrations com
   `node scripts/apply-migration.mjs --file supabase/migrations/NNN_x.sql [--verify "<sql>"]` (ensaio: roda e desfaz) e,
   depois de aprovado, o mesmo comando com `--apply`.
-- **Há *drift*:** o banco real tem colunas/tabelas/funções que nenhum arquivo cria (`audit_logs`, vários campos de
-  `organizations` como `cep`/`faixa_funcionarios`, colunas legadas de `unimed_staging`, RPCs de equipe). Para ver o
-  schema real, consulte o banco (Management API ou OpenAPI do PostgREST), não só as migrations.
+- **Sem *drift* desde 02/12/2026:** aplicar 001..012 em ordem num banco novo reproduz a estrutura da produção. Conferido com
+  um Postgres 17 local (PGlite, com o mínimo do Supabase simulado: papéis `anon`/`authenticated`/`service_role`, `auth.users`,
+  `auth.uid()` e as permissões padrão do schema `public`), comparando tabelas, colunas, restrições, índices, políticas,
+  funções, triggers, permissões de tabela/função/sequência e os dados de referência (5 planos, 5 faixas, 3 parâmetros): zero
+  diferenças. Ferramentas em `%TEMP%\gs_mig` (`snapshot.sql`, `snap_prod.cjs`, `replay.mjs`, `diff.mjs`, `extra.mjs`); rodar
+  de novo a cada migration nova para garantir que a produção não volte a divergir. **Para criar um banco novo:** projeto
+  Supabase novo, depois `node scripts/apply-migration.mjs --file supabase/migrations/NNN_x.sql --apply` de 001 a 012, com o
+  `.env.local` apontando para ele. A 001 não é tolerante a repetição (só para banco vazio).
 
 ### Tabelas
 | Tabela | Observações |
@@ -828,14 +836,17 @@ caracteres sem espaços e sem sequências simples.
    `settings/team/page.tsx`.
 3. **`xlsx` 0.18.5** tem CVEs conhecidas e não recebe correção no npm (`npm audit`: 1 vulnerabilidade alta).
 4. `README.md` está parcialmente desatualizado (estrutura de pastas e seções de billing/Asaas/menu).
-5. Migration `002` vazia e conteúdo duplicado na `001`; *drift* entre migrations e banco real (seção 6).
+5. ~~Migration `002` vazia e conteúdo duplicado na `001`; *drift* entre migrations e banco real~~ (**resolvido em 02/12/2026**,
+   seção 6).
 6. ~~`viewer` consegue escrever em `unimed_staging` direto pela API pública do Supabase~~ (**resolvido em 02/12/2026**, migration
    012, junto com `rm_connections`). Restante: quem pode escrever (owner/admin/operator) ainda poderia, pela API pública,
    inserir linhas sem passar pelo limite de vidas; fechar isso exige mover as gravações do agente para o servidor
    (`service_role`), como já é em `agent_runs`.
 18. **Carga grátis extra não vale para assinatura cancelada:** em `evaluateModuleAccess`, `canceled` com período vencido dá
     `blocked` antes da regra da carga grátis, então "Liberar carga grátis extra" no painel não tem efeito para ex-clientes
-    (achado em 02/12/2026; decidir com o usuário se deve valer).
+    (achado em 02/12/2026; **o usuário pediu para deixar quieto por enquanto**).
+20. `select_own_organization` (leitura de `organizations`) não confere o prazo do modo suporte: um admin com o suporte
+    vencido ainda leria a linha da empresa (nome, CNPJ, cadastro), mas nada mais. Baixo impacto; ajustar numa migration futura.
 19. ~~Cobrança do próximo ciclo não reconhecida em assinatura reativada~~ (**resolvido em 02/12/2026**): `chargesForNextCycle`
     exigia um pagamento confirmado na MESMA assinatura do Asaas; na reativação o período pago vem da anterior, então upgrade,
     reajuste, desconto "próximo ciclo" e campanha para clientes atuais não chegavam à mensalidade já gerada (a empresa de teste
@@ -921,6 +932,9 @@ Documentação do legado: `C:\git_gentesync\gentesync\CONTEXTO_PROJETO.md` (WAR 
 ---
 
 ## 19. Changelog do contexto
+
+- **2026-12-02 (migrations)** - 001 limpa e 002 reescrita com tudo o que só existia no banco real; 001..012 em banco vazio
+  reproduzem a produção (zero diferenças). Explicado ao usuário o desvio do limite de vidas pela API pública (seção 15, item 6).
 
 - **2026-12-02 (segurança e testes)** - Migration 012 (RLS por papel em `unimed_staging` e `rm_connections`); correção da
   cobrança do próximo ciclo em assinatura reativada; testes da carga grátis com 50 vidas e da readmissão por webhook real.

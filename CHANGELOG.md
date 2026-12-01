@@ -21,6 +21,7 @@ versionamento semântico: cada entrada é identificada por data e commit.
 - Migration 012: RLS por papel. unimed_staging só aceita gravação de owner/admin/operator (antes qualquer membro, inclusive visualizador); rm_connections só de owner/admin (um operador ou visualizador podia trocar o host do RM e receber a senha enviada pelo servidor); removida a política duplicada que ignorava o prazo do modo suporte.
 
 ### Corrigido
+- Migrations: a 001 tinha colado no fim o conteúdo da 002, e a 002 estava vazia; várias tabelas, colunas, políticas e permissões existiam só no banco real (audit_logs, cadastro da empresa, colunas de lote do staging, permissões do anon, RLS automática). A 002 foi reescrita com tudo isso; aplicar 001..012 num banco novo reproduz a produção (conferido objeto a objeto).
 - Assinatura reativada: a mensalidade já gerada do próximo ciclo não era reconhecida (chargesForNextCycle exigia um pagamento confirmado na mesma assinatura do Asaas), então upgrade, reajuste de preço, desconto "a partir do próximo ciclo" e campanha para clientes atuais não chegavam a ela. Agora vale o fim do período pago.
 
 ### Adicionado
