@@ -15,7 +15,8 @@
 > pessoais ou dados reais de clientes.
 
 **Última atualização do contexto:** 02/12/2026. **Fases 1 a 6 concluídas e enviadas** (a 4 foi para a `main` em `c763e56`).
-**Fase 7 (meu plano, upgrade e retenção) em andamento:** a Etapa A está em commit local, ainda não enviado (perguntar antes do push). Veja "Onde o trabalho parou" (seção 2) e o
+**Fase 7 (meu plano, upgrade e retenção) em andamento:** Etapa A pronta e enviada; Etapa B decidida, a fazer. Segurança do
+staging e migrations reconciliadas (001..013) em 02/12/2026. Tudo enviado à `main` (perguntar antes de cada push). Veja "Onde o trabalho parou" (seção 2) e o
 backlog no `ROADMAP.md`.
 
 ---
@@ -105,10 +106,21 @@ TypeScript (seção 18).
 | Preços reais, tela de administrador de billing, estorno/chargeback, Asaas produção, NFS-e, Pix Automático | ❌ Backlog |
 
 ### Onde o trabalho parou
-Em 02/12/2026 a Fase 4 foi enviada (`c763e56`, produção conferida) e ficou pronta a **Fase 7 Etapa A** (seção 10, "Fase 7"):
-o proprietário passa a ver "Plano & Assinatura" no menu e o card "Seu plano" no topo de `/billing`. **Commit local, ainda
-não enviado: perguntar antes do push.** Próximo: **Fase 7 Etapa B** (downgrade com atrito e retenção no cancelamento), com as
-decisões registradas na seção 10. O texto abaixo é o estado de 01/12/2026.
+**02/12/2026 (fim do dia), tudo enviado à `main` e em produção:**
+- Fase 4 enviada; **Fase 7 Etapa A** ("Plano & Assinatura" no menu do proprietário, card "Seu plano" com vidas do ciclo e
+  atalho de upgrade).
+- **Segurança:** migration 012 (RLS por papel em `unimed_staging` e `rm_connections`) e 013 (staging gravado só pelo
+  servidor; o usuário só lê). Fecha o desvio do limite de vidas pela API pública. Testado na produção.
+- **Bug corrigido:** cobrança do próximo ciclo não reconhecida em assinatura reativada (`chargesForNextCycle`).
+- **Testes feitos:** carga grátis com 50 vidas e readmissão "Fora do plano" por webhook real.
+- **Migrations reconciliadas:** 001 limpa e 002 reescrita; 001..013 num banco vazio reproduzem a produção.
+- **README reescrito**; CHANGELOG sem duplicatas.
+- **O Italo já cadastrou o autenticador dele** no painel (MFA).
+
+**Próximo:** Fase 7 Etapa B (seção 10). **Pendentes com o usuário:** papéis e permissões (ele vai discutir com o Italo; ex.:
+o operador poder "Excluir Carga", hoje só owner/admin pela permissão `agent:panic`; **não mexer até decidirem**); carga grátis
+extra para assinatura cancelada (deixar quieto); provedor de e-mail (Resend sugerido; falta saber se há domínio próprio);
+banco de desenvolvimento (aguarda a senha do banco). O texto abaixo é o estado de 01/12/2026.
 
 Em 01/12/2026 ficou pronta a **Fase 4** (seção 10): troca de plano pelo cliente e pelo painel, cancelamento e reativação, com a
 migration 011. Validada com `tsc`, `eslint`, `next build` e 37 verificações ponta a ponta no sandbox. **Commit local, ainda não
@@ -873,6 +885,10 @@ caracteres sem espaços e sem sequências simples.
 13. A faixa de funcionários (`organizations.faixa_funcionarios`) agora só sugere o plano; nada mais depende dela para cobrar.
 
 **Decisões pendentes (perguntar ao usuário)**
+- **Papéis e permissões** (02/12/2026): o usuário vai discutir com o Italo. Hoje: owner tudo; admin sem billing; operator
+  executa o agente mas não exclui carga nem reverte envelope (`agent:panic`); viewer só lê. Não alterar até decidirem.
+- **Banco de desenvolvimento:** criar um segundo projeto Supabase e aplicar 001..013 (seção 6); aguarda a senha do banco.
+- **E-mail transacional (Resend):** conta no e-mail da GenteSync, chave `RESEND_API_KEY`; definir se há domínio próprio.
 - Preços reais dos planos e quem pode alterá-los (tela de administrador do sistema).
 - Efeito de **estorno/chargeback** no acesso (hoje só o razão é atualizado).
 - Prazo de carência definitivo (hoje 5 dias, provisório) e frequência do cron (depende do plano da Vercel).
@@ -886,21 +902,20 @@ caracteres sem espaços e sem sequências simples.
 
 ## 16. Próximos passos (em ordem)
 
-1. **Fase 7 Etapa B** (seção 10): downgrade com atrito, cancelamento em etapas com ofertas de retenção, pausa, aviso ao admin
-   (e-mail + painel; definir o provedor de e-mail).
-2. **Backlog** (Fases 1 a 6 prontas): preços reais; Asaas de produção e NFS-e; estorno e
-   chargeback; webhook duplicado do Italo; README. Itens antigos da subfase E (já feitos): desconto por cliente (% ou R$, N ciclos ou
-   sem prazo) aplicado em `contracted_price_cents` + valor da assinatura no Asaas; cortesia = ativação manual sem cobrança.
-   Também: trocar o plano de um cliente (reaproveitar a Fase 4) e carga grátis extra. Migration em ensaio antes; Build Gate.
-2. **O Italo cadastra o autenticador dele** em "Autenticadores" (o usuário abre a tela com o próprio código).
-2. ~~Testar a carga grátis com limite~~ e ~~a readmissão "Fora do plano" por pagamento real (webhook)~~: **feitos em
-   02/12/2026** (seção 11). Falta só conferir, perto de 01/02/2027, se o Asaas gerou sozinho a cobrança de fevereiro da
-   empresa 1 (`sub_7pwo962hmwy9fyyj`, valor R$ 399).
-4. 5. **Webhook duplicado do Italo** (`/api/webhook/payments/asaas`, 404): remover ou criar a rota.
-6. Preços reais; Pix Automático (estudar); lint pré-existente (item 2 do backlog); atualizar o `README.md`; revogar o
-   `SUPABASE_ACCESS_TOKEN`.
-7. Seguir o `ROADMAP.md`: tela de administrador de billing, política de estorno, Asaas de produção, LGPD (Sprint 2),
-   módulo-pai multi-operadora (Sprint 3) etc.
+1. **Fase 7 Etapa B** (seção 10): downgrade com atrito, cancelamento em etapas com ofertas de retenção (área "Ofertas para
+   cancelamento" no admin), pausa da assinatura (prazo máximo nos parâmetros), aviso ao admin por e-mail e no painel.
+   Depende de definir o e-mail (Resend; domínio próprio?).
+2. **Decisões com o usuário/Italo:** papéis e permissões (não mexer até decidirem); preços reais; estorno/chargeback;
+   carência definitiva; conta Asaas própria. Carga grátis extra para cancelados: deixar quieto.
+3. **Antes de cobrar de verdade:** Asaas de produção e NFS-e; banco de desenvolvimento separado (aguarda a senha);
+   validar telefone no cadastro; termos de uso, privacidade, DPA e expurgo LGPD (Sprint 2).
+4. **Conferências futuras:** perto de 01/02/2027, ver se o Asaas gerou sozinho a cobrança de fevereiro da empresa 1
+   (`sub_7pwo962hmwy9fyyj`, R$ 399); PDF do boleto no sandbox (conferir com tempo limite antes de exibir o link).
+5. **Dívida técnica:** 2 erros de lint antigos; `xlsx` 0.18.5 com CVE; `audit_logs` sem onboarding/billing; colunas
+   legadas; usuário sem empresa recebe 500 (deveria ser 403); `select_own_organization` sem prazo do suporte; executor de
+   testes (Vitest) e scripts de teste versionados; revogar o `SUPABASE_ACCESS_TOKEN` de escrita.
+6. **Italo:** remover no Asaas o webhook duplicado "GenteSync Pagamentos" (`/api/webhook/payments/asaas`, 404).
+7. Seguir o `ROADMAP.md` (Sprint 2 em diante: LGPD, multi-operadora, novos agentes, IA).
 
 ---
 
@@ -936,6 +951,9 @@ Documentação do legado: `C:\git_gentesync\gentesync\CONTEXTO_PROJETO.md` (WAR 
 ---
 
 ## 19. Changelog do contexto
+
+- **2026-12-02 (documentos)** - README reescrito; CHANGELOG sem itens duplicados nas seções antigas; seção 16 refeita;
+  pendências com o usuário (papéis com o Italo, e-mail, banco de dev) registradas; Italo já tem autenticador.
 
 - **2026-12-02 (staging só pelo servidor)** - Rotas do agente gravam no staging com a `service_role`; migration 013 deixa o
   usuário só com leitura (fecha o desvio do limite de vidas pela API pública). Testado com proprietário, operador e
