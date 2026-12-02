@@ -1,0 +1,17 @@
+{
+  // Configuração do VS Code compartilhada pelo time (GenteSync).
+  // Tailwind CSS v4: os arquivos .css usam diretivas do Tailwind (@import "tailwindcss", @theme,
+  // @utility, @custom-variant); lidos como CSS puro, o editor marcaria "Unknown at rule".
+  "files.associations": {
+    "*.css": "tailwindcss"
+  },
+  "css.lint.unknownAtRules": "ignore",
+  // Sugestões de classes também dentro de strings de template e de cn()/clsx().
+  "tailwindCSS.classFunctions": ["cn", "clsx"],
+  "editor.quickSuggestions": {
+    "strings": "on"
+  },
+  // ESLint do projeto (eslint.config.mjs) na aba Problems.
+  "eslint.useFlatConfig": true,
+  "typescript.tsdk": "node_modules/typescript/lib"
+}

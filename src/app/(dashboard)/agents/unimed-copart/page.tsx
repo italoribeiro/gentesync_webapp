@@ -7,7 +7,7 @@
  * PRODUTO: GenteSync Enterprise SaaS - Agente Coparticipação Unimed
  * AUTOR:   GenteSync Engineering
  * DATA:    24/11/2026
- * VERSÃO:  1.1.0
+ * VERSÃO:  1.1.1
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Orquestra visualmente o fluxo completo da Coparticipação Unimed (Upload → Auditoria RM →
@@ -17,6 +17,7 @@
  * CHANGELOG:
  * - [24/11/2026] v1.0.0: Criação do Dashboard completo do Agente Unimed (MVP Final).
  * - [29/11/2026] v1.1.0: Aviso de vidas "Fora do plano" (`PlanLimitNotice`) e status 9.
+ * - [02/12/2026] v1.1.1: Carga inicial sem setState síncrono no efeito (regra `react-hooks/set-state-in-effect`).
  * =========================================================================================
  */
 
@@ -96,28 +97,49 @@ export default function UnimedCopartAgentPage() {
   /**
    * Recarrega a lista de contratos e os registros analíticos da fatura selecionada.
    */
+  const applyStaging = useCallback((resp: Awaited<ReturnType<typeof fetchUnimedStaging>>) => {
+    setRole(resp.role);
+    setContratos(resp.contratos);
+    setContratoAtivo(resp.contratoAtivo);
+    setRegistros(resp.registros);
+    if (!resp.contratoAtivo) setShowUpload(true);
+  }, []);
+
+  const showLoadError = useCallback((err: unknown) => {
+    setBanner({
+      type: "err",
+      text: err instanceof Error ? err.message : "Erro ao carregar dados.",
+    });
+  }, []);
+
   const loadData = useCallback(async (targetContrato?: string) => {
     setLoading(true);
     try {
-      const resp = await fetchUnimedStaging(targetContrato);
-      setRole(resp.role);
-      setContratos(resp.contratos);
-      setContratoAtivo(resp.contratoAtivo);
-      setRegistros(resp.registros);
-      if (!resp.contratoAtivo) setShowUpload(true);
+      applyStaging(await fetchUnimedStaging(targetContrato));
     } catch (err) {
-      setBanner({
-        type: "err",
-        text: err instanceof Error ? err.message : "Erro ao carregar dados.",
-      });
+      showLoadError(err);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [applyStaging, showLoadError]);
 
+  // Carga inicial: o estado só muda quando a resposta chega (`loading` já começa `true`).
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    let active = true;
+    fetchUnimedStaging()
+      .then((resp) => {
+        if (active) applyStaging(resp);
+      })
+      .catch((err) => {
+        if (active) showLoadError(err);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [applyStaging, showLoadError]);
 
   const kpis = useMemo(() => calculateUnimedKpis(registros), [registros]);
   const previewHistorico = useMemo(

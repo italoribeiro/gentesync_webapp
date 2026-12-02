@@ -848,8 +848,8 @@ caracteres sem espaços e sem sequências simples.
 
 **Bugs / dívidas**
 1. ~~APIs devolviam 500 quando o usuário não estava autenticado~~ (**resolvido em 28/11/2026**: `AuthRequiredError` → 401 e `ZodError` → 400 via `guardErrorResponse`).
-2. `eslint` aponta 2 erros pré-existentes (`react-hooks/set-state-in-effect`) em `agents/unimed-copart/page.tsx` e
-   `settings/team/page.tsx`.
+2. ~~`eslint` aponta 2 erros pré-existentes (`react-hooks/set-state-in-effect`)~~ (**resolvido em 02/12/2026**: a carga inicial
+   das duas telas só muda o estado quando a resposta chega). `npx eslint .` sem problemas.
 3. **`xlsx` 0.18.5** tem CVEs conhecidas e não recebe correção no npm (`npm audit`: 1 vulnerabilidade alta).
 4. `README.md` está parcialmente desatualizado (estrutura de pastas e seções de billing/Asaas/menu).
 5. ~~Migration `002` vazia e conteúdo duplicado na `001`; *drift* entre migrations e banco real~~ (**resolvido em 02/12/2026**,
@@ -885,6 +885,11 @@ caracteres sem espaços e sem sequências simples.
 13. A faixa de funcionários (`organizations.faixa_funcionarios`) agora só sugere o plano; nada mais depende dela para cobrar.
 
 **Decisões pendentes (perguntar ao usuário)**
+- **Tailwind (pedido do Italo, 01/12/2026, "usar mais o Tailwind"):** a análise de 02/12 não achou classes fora da forma
+  canônica nem avisos no CSS (o `.vscode/` versionado faz o editor ler `*.css` como Tailwind e recomenda a extensão). Aguardam
+  resposta: (a) tema com `@theme` (cores com nome, ex. `primary`; hoje 964 usos diretos da paleta, 89 combinações) e (b) trocar
+  `outline-none` (31 usos) por `outline-hidden` (acessibilidade no modo de alto contraste). Pedir ao Italo um print da aba
+  Problems se os 3 avisos de CSS continuarem.
 - **Papéis e permissões** (02/12/2026): o usuário vai discutir com o Italo. Hoje: owner tudo; admin sem billing; operator
   executa o agente mas não exclui carga nem reverte envelope (`agent:panic`); viewer só lê. Não alterar até decidirem.
 - **Banco de desenvolvimento:** criar um segundo projeto Supabase e aplicar 001..013 (seção 6); aguarda a senha do banco.
@@ -911,7 +916,7 @@ caracteres sem espaços e sem sequências simples.
    validar telefone no cadastro; termos de uso, privacidade, DPA e expurgo LGPD (Sprint 2).
 4. **Conferências futuras:** perto de 01/02/2027, ver se o Asaas gerou sozinho a cobrança de fevereiro da empresa 1
    (`sub_7pwo962hmwy9fyyj`, R$ 399); PDF do boleto no sandbox (conferir com tempo limite antes de exibir o link).
-5. **Dívida técnica:** 2 erros de lint antigos; `xlsx` 0.18.5 com CVE; `audit_logs` sem onboarding/billing; colunas
+5. **Dívida técnica:** `xlsx` 0.18.5 com CVE; `audit_logs` sem onboarding/billing; colunas
    legadas; usuário sem empresa recebe 500 (deveria ser 403); `select_own_organization` sem prazo do suporte; executor de
    testes (Vitest) e scripts de teste versionados; revogar o `SUPABASE_ACCESS_TOKEN` de escrita.
 6. **Italo:** remover no Asaas o webhook duplicado "GenteSync Pagamentos" (`/api/webhook/payments/asaas`, 404).
@@ -951,6 +956,9 @@ Documentação do legado: `C:\git_gentesync\gentesync\CONTEXTO_PROJETO.md` (WAR 
 ---
 
 ## 19. Changelog do contexto
+
+- **2026-12-02 (lint e editor)** - Corrigidos os 2 erros antigos do ESLint; `.vscode/` com Tailwind e ESLint; análise do
+  pedido do Italo sobre Tailwind registrada (seção 15).
 
 - **2026-12-02 (documentos)** - README reescrito; CHANGELOG sem itens duplicados nas seções antigas; seção 16 refeita;
   pendências com o usuário (papéis com o Italo, e-mail, banco de dev) registradas; Italo já tem autenticador.

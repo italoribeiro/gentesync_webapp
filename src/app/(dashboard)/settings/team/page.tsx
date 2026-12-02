@@ -7,7 +7,7 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    25/11/2026
- * VERSÃO:  2.0.0
+ * VERSÃO:  2.0.1
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Permite ao usuário Master (`owner` ou `admin`) cadastrar diretamente Operadores DP,
@@ -16,6 +16,7 @@
  * CHANGELOG:
  * - [25/11/2026] v1.0.0: Tela inicial de vínculo por e-mail.
  * - [25/11/2026] v2.0.0: Evoluída para cadastro direto (Nome, E-mail, Senha e Perfil).
+ * - [02/12/2026] v2.0.1: Carga inicial sem setState síncrono no efeito (regra `react-hooks/set-state-in-effect`).
  * =========================================================================================
  */
 
@@ -71,8 +72,24 @@ export default function TeamSettingsPage() {
     }
   }
 
+  // Carga inicial: o estado só muda quando a resposta chega (`loading` já começa `true`).
   useEffect(() => {
-    loadTeam();
+    let active = true;
+    fetchTeamMembers()
+      .then((res) => {
+        if (!active) return;
+        setMembers(res.members);
+        setCurrentUserId(res.currentUserId);
+      })
+      .catch((err) => {
+        if (active) setError(err instanceof Error ? err.message : "Erro ao carregar equipe.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   /**
