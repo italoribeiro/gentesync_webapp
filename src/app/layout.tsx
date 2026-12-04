@@ -22,6 +22,7 @@
 import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import "./globals.css";
+import { ConfirmDialogProvider } from "@/components/confirm-dialog";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -101,7 +102,7 @@ export default function RootLayout({
   return (
     <html lang="pt-BR" className={inter.variable}>
       <body className="font-sans antialiased bg-white text-slate-900">
-        {children}
+        <ConfirmDialogProvider>{children}</ConfirmDialogProvider>
       </body>
     </html>
   );

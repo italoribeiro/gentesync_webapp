@@ -21,6 +21,8 @@
  * CHANGELOG:
  * - [24/11/2026] v1.0.0: Migração do UnimedParserService.java (v1.1.0) para TypeScript
  *   utilizando SheetJS (xlsx) com validação de CPF (algoritmo módulo 11), data e valor.
+ * - [03/12/2026] v1.1.0: CPF sem os zeros à esquerda (9 ou 10 dígitos, coluna numérica no arquivo) é
+ *   completado antes da validação (`normalizeCpf`); antes a linha era rejeitada como CPF inválido.
  * =========================================================================================
  */
 
@@ -59,6 +61,16 @@ export interface UnimedUploadReport {
  * @param val Valor bruto extraído da célula Excel
  * @returns String higienizada
  */
+/**
+ * CPF lido como número perde os zeros à esquerda (ex.: CSV/planilha exportado com a coluna numérica:
+ * "01234567890" vira "1234567890"). Com 9 ou 10 dígitos, recoloca os zeros; a validação do dígito
+ * verificador vem depois e continua rejeitando números errados.
+ */
+export function normalizeCpf(raw: string): string {
+  const digits = raw.replace(/\D/g, "");
+  return digits.length === 9 || digits.length === 10 ? digits.padStart(11, "0") : raw;
+}
+
 function cleanString(val: unknown): string {
   if (val === null || val === undefined) return "";
   return String(val).trim().replace(/"/g, "");
@@ -192,7 +204,7 @@ export function parseUnimedExcel(fileBuffer: ArrayBuffer | Buffer): UnimedUpload
     }
 
     const linhaExcel = i + 1;
-    const cpfTitular = cleanString(row[9]);
+    const cpfTitular = normalizeCpf(cleanString(row[9]));
     const dataSinistro = cleanString(row[25]);
     const valorCopart = parseDecimalValue(row[28]);
 

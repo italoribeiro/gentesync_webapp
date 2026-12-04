@@ -24,6 +24,7 @@
  * =========================================================================================
  */
 
+import { useConfirm } from "@/components/confirm-dialog";
 import { useState } from "react";
 import { ArrowDown, ArrowUp, Copy, Eye, Pencil, Plus } from "lucide-react";
 import { AlertBanner } from "@/components/alert-banner";
@@ -50,6 +51,7 @@ import { PlanFormPanel } from "./PlanFormPanel";
 const iconButton = "rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800 disabled:opacity-30";
 
 export function PlansTab() {
+  const confirm = useConfirm();
   const [showArchived, setShowArchived] = useState(false);
   const { data, error, loading, reload } = useAdminData(() => fetchAdminPlans(showArchived), String(showArchived));
   const [editing, setEditing] = useState<AdminPlanView | "new" | null>(null);
@@ -222,7 +224,11 @@ export function PlansTab() {
                         <button
                           type="button"
                           disabled={busy}
-                          onClick={() => window.confirm(`Arquivar "${plan.name}"? Ele sai da venda; quem assina continua normalmente.`) && act(plan.code, () => runAdminPlanAction(plan.code, "archive"), "Plano arquivado.")}
+                          onClick={async () => {
+                            if (await confirm({ title: `Arquivar "${plan.name}"?`, message: "Ele sai da venda; quem assina continua normalmente.", tone: "warning" })) {
+                              void act(plan.code, () => runAdminPlanAction(plan.code, "archive"), "Plano arquivado.");
+                            }
+                          }}
                           className="rounded-md px-2 py-1 text-xs text-amber-700 hover:bg-amber-50"
                         >
                           Arquivar
@@ -231,7 +237,11 @@ export function PlansTab() {
                         <button
                           type="button"
                           disabled={busy}
-                          onClick={() => window.confirm(`Excluir "${plan.name}"? Ele nunca foi usado.`) && act(plan.code, () => deleteAdminPlan(plan.code), "Plano excluído.")}
+                          onClick={async () => {
+                            if (await confirm({ title: `Excluir "${plan.name}"?`, message: "Ele nunca foi usado; a exclusão não pode ser desfeita.", tone: "danger" })) {
+                              void act(plan.code, () => deleteAdminPlan(plan.code), "Plano excluído.");
+                            }
+                          }}
                           className="rounded-md px-2 py-1 text-xs text-red-700 hover:bg-red-50"
                         >
                           Excluir

@@ -5,7 +5,7 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    01/12/2026
- * VERSÃO:  1.0.0
+ * VERSÃO:  1.1.0
  * =========================================================================================
  * REGRA DE NEGÓCIO (decisões do usuário, 01/12/2026):
  * - UPGRADE (preço de tabela maior): vale na hora; cobrança AVULSA da diferença proporcional
@@ -30,6 +30,9 @@
  *
  * CHANGELOG:
  * - [01/12/2026] v1.0.0: Criação.
+ * - [03/12/2026] v1.1.0: Empresa sem plano (ativação manual antiga): o painel define o plano inicial (vale na
+ *   hora, sem cobrança, `from_plan_id` nulo). Assinatura fora do Asaas nunca gera cobrança de diferença (antes o
+ *   upgrade trocava o plano e só depois falhava por falta de cliente no Asaas).
  * =========================================================================================
  */
 
@@ -119,7 +122,8 @@ export async function loadOpenProration(
 export interface PlanChangePreview {
   kind: PlanChangeKind;
   mode: PlanChangeMode;
-  fromPlan: { code: string; name: string };
+  /** Nulo na definição do plano inicial (empresa ativada sem plano). */
+  fromPlan: { code: string; name: string } | null;
   toPlan: { code: string; name: string; priceCents: number };
   /** Diferença cobrada agora (0 quando não há cobrança). */
   prorationCents: number;
@@ -146,7 +150,11 @@ async function buildContext(organizationId: string, moduleSlug: string, origin: 
   const today = dateInSaoPaulo(now);
   const sub = await loadSub(admin, organizationId, moduleSlug);
 
-  if (!sub?.plan_id) throw new BillingError("Esta empresa ainda não tem um plano contratado.", 409);
+  if (!sub) throw new BillingError("Esta empresa ainda não tem assinatura deste módulo.", 409);
+  // Sem plano (ativação manual antiga): só o painel define o plano inicial; o cliente assina pelo checkout.
+  if (!sub.plan_id && origin === "customer") {
+    throw new BillingError("Esta empresa ainda não tem um plano contratado.", 409);
+  }
 
   const inCourtesy = Boolean(sub.courtesy_until) && new Date(sub.courtesy_until as string).getTime() > now.getTime();
   const paidUntil = sub.current_period_end ? dateInSaoPaulo(new Date(sub.current_period_end)) : null;
@@ -170,8 +178,8 @@ async function buildContext(organizationId: string, moduleSlug: string, origin: 
 }
 
 async function resolvePlans(ctx: ChangeContext, planCode: string, origin: PlanChangeOrigin) {
-  const current = await getPlanById(ctx.admin, ctx.sub.plan_id as string);
-  if (!current) throw new BillingError("Plano atual não encontrado.", 409);
+  const current = ctx.sub.plan_id ? await getPlanById(ctx.admin, ctx.sub.plan_id) : null;
+  if (ctx.sub.plan_id && !current) throw new BillingError("Plano atual não encontrado.", 409);
 
   // Cliente: só planos que ele vê na vitrine. Painel: qualquer plano não arquivado.
   let target = await getPlanByCode(ctx.admin, ctx.sub.module_slug, planCode, ctx.sub.organization_id);
@@ -189,7 +197,7 @@ async function resolvePlans(ctx: ChangeContext, planCode: string, origin: PlanCh
   if (origin === "customer" && !target.checkoutEnabled) {
     throw new BillingError("Este plano é sob consulta. Fale com o comercial.", 422);
   }
-  if (target.id === current.id) throw new BillingError("Este já é o plano atual.", 409);
+  if (current && target.id === current.id) throw new BillingError("Este já é o plano atual.", 409);
   return { current, target };
 }
 
@@ -198,19 +206,23 @@ async function computePreview(
   planCode: string,
   origin: PlanChangeOrigin,
   requestedMode: PlanChangeMode | null
-): Promise<PlanChangePreview & { currentId: string; targetId: string }> {
+): Promise<PlanChangePreview & { currentId: string | null; targetId: string }> {
   const { current, target } = await resolvePlans(ctx, planCode, origin);
-  const kind = classifyPlanChange(current.priceCents, target.priceCents);
+  // Sem plano anterior não há diferença a calcular: é a definição inicial (registrada como "lateral").
+  const kind = current ? classifyPlanChange(current.priceCents, target.priceCents) : "lateral";
+  // Assinatura fora do Asaas (ativação manual) não tem como cobrar a diferença.
+  const billable = ctx.sub.provider === ASAAS_PROVIDER && Boolean(ctx.sub.external_customer_id);
 
-  const mode: PlanChangeMode =
+  let mode: PlanChangeMode =
     requestedMode ??
     (ctx.inCourtesy || kind === "lateral" ? "immediate_free" : kind === "upgrade" ? "immediate_prorated" : "next_cycle");
+  if (!current || (mode === "immediate_prorated" && !billable)) mode = "immediate_free";
 
   let prorationCents = 0;
   let remainingDays = 0;
   let cycleDays = 0;
 
-  if (mode === "immediate_prorated" && kind === "upgrade") {
+  if (current && mode === "immediate_prorated" && kind === "upgrade") {
     const rules = await loadDiscountRules(ctx.admin, ctx.sub.organization_id, ctx.sub.module_slug);
     const withoutPromo = rules.filter((rule) => rule.kind !== "price");
     const result = prorateUpgrade({
@@ -229,8 +241,9 @@ async function computePreview(
   const money = (cents: number) => (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
   const brDate = (date: string) => date.split("-").reverse().join("/");
 
-  const message =
-    mode === "next_cycle"
+  const message = !current
+    ? `O plano ${target.name} passa a valer agora (definição do plano, sem cobrança da diferença).`
+    : mode === "next_cycle"
       ? `O plano ${target.name} passa a valer em ${brDate(effectiveOn)} (início do próximo ciclo), por ${money(target.priceCents)}/mês. Até lá, segue o plano atual.`
       : prorationCents > 0
         ? `O plano ${target.name} vale agora. Será gerada uma cobrança de ${money(prorationCents)} referente aos ${remainingDays} dia(s) restantes do ciclo; as próximas mensalidades saem por ${money(target.priceCents)}.`
@@ -239,14 +252,14 @@ async function computePreview(
   return {
     kind,
     mode,
-    fromPlan: { code: current.code, name: current.name },
+    fromPlan: current ? { code: current.code, name: current.name } : null,
     toPlan: { code: target.code, name: target.name, priceCents: target.priceCents },
     prorationCents,
     remainingDays,
     cycleDays,
     effectiveOn,
     message,
-    currentId: current.id,
+    currentId: current?.id ?? null,
     targetId: target.id,
   };
 }
@@ -366,7 +379,7 @@ export async function requestPlanChange(
         customerId: sub.external_customer_id,
         valueInReais: centsToReais(preview.prorationCents),
         dueDate,
-        description: `GenteSync · diferença proporcional: ${preview.fromPlan.name} → ${preview.toPlan.name}`,
+        description: `GenteSync · diferença proporcional: ${preview.fromPlan?.name ?? "sem plano"} → ${preview.toPlan.name}`,
         externalReference: `${PRORATION_REFERENCE_PREFIX}${change.id}`,
       });
 
@@ -383,7 +396,7 @@ export async function requestPlanChange(
         expected_amount_cents: preview.prorationCents,
         charge_kind: "proration",
         source_request_id: created.requestId,
-        notes: `DIFERENCA_PROPORCIONAL: ${preview.fromPlan.code} -> ${preview.toPlan.code}, ${preview.remainingDays}/${preview.cycleDays} dias.`,
+        notes: `DIFERENCA_PROPORCIONAL: ${preview.fromPlan?.code ?? "sem_plano"} -> ${preview.toPlan.code}, ${preview.remainingDays}/${preview.cycleDays} dias.`,
       });
       if (ledgerError) throw ledgerError;
 

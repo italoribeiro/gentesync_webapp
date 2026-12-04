@@ -16,8 +16,11 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { folhaEventsOf, missingFolhaEvents, missingFolhaEventsMessage } from "@/modules/unimed/folha-events";
 import { getActiveOrgContext } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { fetchAllStagingRows } from "@/lib/unimed-staging";
+import type { UnimedStagingRecord } from "@/modules/unimed/map-reduce";
 import {
   finalizeFreeLoadIfDone,
   guardAgentOperation,
@@ -30,12 +33,12 @@ import { enviarMovimentoEnvelopeRm } from "@/lib/rm/pay-envelope";
 import { consolidarParaEnvelope } from "@/modules/unimed/map-reduce";
 
 const syncEnvelopeSchema = z.object({
-  numContrato: z.string().min(1),
+  /** Id do lote (cada importação é um lote; o contrato se repete todo mês). */
+  loteId: z.string().uuid(),
   anoComp: z.number().int(),
   mesComp: z.number().int().min(1).max(12),
   dataInclusao: z.string().min(8),
-  codEventoTitular: z.string().optional(),
-  codEventoDependente: z.string().optional(),
+  // Eventos não vêm mais do navegador: sempre os da Conexão RM (o zod descarta campos extras).
   reprocessarErros: z.boolean().default(false),
   chunkSize: z.number().int().min(1).max(20).default(10),
 });
@@ -52,30 +55,32 @@ export async function POST(request: NextRequest) {
       moduleSlug: MODULE_SLUGS.COPARTICIPACAO,
       permission: "agent:execute",
       intent: "run",
-      runKey: body.numContrato,
+      runKey: body.loteId,
       writesToRm: true,
     });
     const { supabase, organizationId } = ctx;
     // Gravações no staging só pelo servidor (o usuário não grava direto: limite de vidas e estados).
     const stagingDb = createAdminClient();
     const rmConfig = await loadOrganizationRmConfig(supabase, organizationId);
+    // Eventos só da Conexão RM (Eventos da Folha); sem eles a etapa é recusada.
+    const faltando = missingFolhaEvents(folhaEventsOf(rmConfig), "envelope");
+    if (faltando.length > 0) {
+      return NextResponse.json({ status: "ERRO", mensagem: missingFolhaEventsMessage(faltando) }, { status: 422 });
+    }
 
     const statusAlvo = body.reprocessarErros ? [5, 8] : [5];
 
-    const { data: elegiveis, error: fetchError } = await stagingDb
-      .from("unimed_staging")
-      .select(
-        "id, erp_cod_empresa, erp_matricula, erp_nro_depend, erp_evento, coparticipacao_valor"
-      )
-      .eq("organization_id", organizationId)
-      .eq("num_contrato", body.numContrato)
-      .in("status_integracao", statusAlvo);
-
-    if (fetchError) throw fetchError;
+    // Fatura inteira (paginada): a consolidação por pessoa precisa de todas as linhas elegíveis.
+    const elegiveis = await fetchAllStagingRows<UnimedStagingRecord>(stagingDb, {
+      organizationId,
+      batchId: body.loteId,
+      columns: "id, erp_cod_empresa, erp_matricula, erp_nro_depend, erp_evento, coparticipacao_valor",
+      statuses: statusAlvo,
+    });
 
     if (!elegiveis || elegiveis.length === 0) {
       if (runId) {
-        await finalizeFreeLoadIfDone(ctx, MODULE_SLUGS.COPARTICIPACAO, runId, body.numContrato);
+        await finalizeFreeLoadIfDone(ctx, MODULE_SLUGS.COPARTICIPACAO, runId, body.loteId);
       }
       return NextResponse.json({
         status: "CONCLUIDO",
@@ -159,10 +164,10 @@ export async function POST(request: NextRequest) {
       ? 0
       : Math.max(0, todosGrupos.length - loteAtual.length);
 
-    await refreshAgentRunStatus(ctx, UNIMED_AGENT_SLUG, body.numContrato);
+    await refreshAgentRunStatus(ctx, UNIMED_AGENT_SLUG, body.loteId);
 
     if (runId && !disjuntorAcionado && gruposRestantes === 0) {
-      await finalizeFreeLoadIfDone(ctx, MODULE_SLUGS.COPARTICIPACAO, runId, body.numContrato);
+      await finalizeFreeLoadIfDone(ctx, MODULE_SLUGS.COPARTICIPACAO, runId, body.loteId);
     }
 
     return NextResponse.json({

@@ -19,6 +19,7 @@
  * =========================================================================================
  */
 
+import type { FolhaEvents } from "@/modules/unimed/folha-events";
 import type { UploadPlanSummary } from "@/modules/unimed/plan-limit";
 
 /**
@@ -52,8 +53,6 @@ export interface FolhaContextParams {
   mesComp: number;
   nroPeriodo: number;
   dtPagto: string;
-  eventoTitular: string;
-  eventoDependente: string;
   reprocessarErros: boolean;
 }
 
@@ -235,7 +234,8 @@ export function calculateUnimedKpis(rows: UnimedStagingRow[]): UnimedKpiSummary 
 export function buildSyntheticPreview(
   rows: UnimedStagingRow[],
   mode: "history" | "envelope",
-  params: FolhaContextParams
+  params: FolhaContextParams,
+  eventos: FolhaEvents
 ): SyntheticPreviewRow[] {
   const elegiveis = rows.filter((r) => {
     if (mode === "history") {
@@ -254,9 +254,14 @@ export function buildSyntheticPreview(
     const coligada = r.erp_cod_empresa?.trim() || "1";
     const chapa = r.erp_matricula?.trim() || "";
     const dependente = r.erp_nro_depend?.trim() || "0";
+    // Mesma regra do servidor: histórico usa o evento da auditoria (ou o de saúde cadastrado);
+    // envelope usa sempre o evento de envelope cadastrado.
     const evento =
-      r.erp_evento?.trim() ||
-      (dependente === "0" ? params.eventoTitular : params.eventoDependente);
+      mode === "history"
+        ? r.erp_evento?.trim() ||
+          (dependente === "0" ? eventos.saudeTitular : eventos.saudeDependente) ||
+          ""
+        : (dependente === "0" ? eventos.envelopeTitular : eventos.envelopeDependente) || "";
 
     const chave =
       mode === "history"
@@ -288,17 +293,33 @@ export function buildSyntheticPreview(
 }
 
 /**
- * Busca a lista de contratos e os registros analíticos da fatura ativa.
+ * Lote de importação (cada upload é um lote; o contrato se repete todo mês).
  */
-export async function fetchUnimedStaging(numContrato?: string): Promise<{
+export interface UnimedBatchOption {
+  id: string;
+  numero: number | null;
+  contrato: string | null;
+  /** Mês da fatura (`AAAA-MM`); nulo nos lotes antigos. */
+  competencia: string | null;
+  /** "Contrato 51994042060 · Lote 3 · Novembro/26". */
+  label: string;
+  criadoEm: string;
+}
+
+/**
+ * Busca os lotes da empresa e as linhas do lote escolhido (o mais recente, sem `loteId`).
+ */
+export async function fetchUnimedStaging(loteId?: string): Promise<{
   role: string;
-  contratos: string[];
-  contratoAtivo: string | null;
+  lotes: UnimedBatchOption[];
+  loteAtivo: UnimedBatchOption | null;
   registros: UnimedStagingRow[];
+  /** Totais da importação (linhas lidas da planilha e rejeitadas no Data Quality); nulo em cargas antigas. */
+  importacao: { totalLinhasLidas: number; linhasRejeitadas: number } | null;
+  /** Eventos da Folha da Conexão RM (só leitura na tela; as rotas usam estes). */
+  eventos: FolhaEvents;
 }> {
-  const qs = numContrato
-    ? `?numContrato=${encodeURIComponent(numContrato)}`
-    : "";
+  const qs = loteId ? `?lote=${encodeURIComponent(loteId)}` : "";
   const res = await fetch(`/api/agents/unimed/staging${qs}`, {
     cache: "no-store",
   });
@@ -308,10 +329,30 @@ export async function fetchUnimedStaging(numContrato?: string): Promise<{
 }
 
 /**
- * Envia a planilha Excel da Unimed para saneamento e ingestão na Staging.
+ * Upload recusado: já existe lote do mesmo contrato na mesma competência. A tela pode reenviar
+ * com `confirmarComplemento` (planilha complementar).
  */
-export async function uploadUnimedSpreadsheet(file: File): Promise<{
+export class DuplicateBatchError extends Error {
+  constructor(message: string, readonly existingBatches: string[]) {
+    super(message);
+    this.name = "DuplicateBatchError";
+  }
+}
+
+/**
+ * Envia a planilha da Unimed para saneamento e ingestão; cria um lote novo.
+ *
+ * @param competencia Mês da fatura (`AAAA-MM`)
+ * @param confirmarComplemento Importar mesmo havendo lote do contrato nesta competência
+ * @throws {DuplicateBatchError} quando há lote do contrato nesta competência e não houve confirmação
+ */
+export async function uploadUnimedSpreadsheet(
+  file: File,
+  competencia: string,
+  confirmarComplemento = false
+): Promise<{
   numContrato: string;
+  lote: { id: string; numero: number; label: string };
   linhasInseridas: number;
   linhasRejeitadas: number;
   rejeicoes: string[];
@@ -320,24 +361,28 @@ export async function uploadUnimedSpreadsheet(file: File): Promise<{
 }> {
   const formData = new FormData();
   formData.append("file", file);
+  formData.append("competencia", competencia);
+  if (confirmarComplemento) formData.append("confirmarComplemento", "true");
 
   const res = await fetch("/api/agents/unimed/upload", {
     method: "POST",
     body: formData,
   });
   const data = await res.json();
+  if (res.status === 409 && data.podeConfirmarComplemento) {
+    throw new DuplicateBatchError(data.mensagem, data.lotesExistentes ?? []);
+  }
   if (!res.ok) throw new Error(data.mensagem || "Falha no upload da planilha.");
   return data;
 }
 
 /**
- * Exclui integralmente uma fatura da tabela de Staging (requer RBAC `agent:panic`).
+ * Exclui o lote inteiro do staging (requer RBAC `agent:panic`).
  */
-export async function deleteUnimedContract(numContrato: string): Promise<void> {
-  const res = await fetch(
-    `/api/agents/unimed/staging?numContrato=${encodeURIComponent(numContrato)}`,
-    { method: "DELETE" }
-  );
+export async function deleteUnimedBatch(loteId: string): Promise<void> {
+  const res = await fetch(`/api/agents/unimed/staging?lote=${encodeURIComponent(loteId)}`, {
+    method: "DELETE",
+  });
   const data = await res.json();
   if (!res.ok) throw new Error(data.mensagem || "Erro ao excluir carga.");
 }
@@ -346,7 +391,7 @@ export async function deleteUnimedContract(numContrato: string): Promise<void> {
  * Executa o loop chunked de Auditoria RM até zerar os registros Status 1.
  */
 export async function runChunkedAudit(
-  numContrato: string,
+  loteId: string,
   params: FolhaContextParams,
   onProgress: (state: ChunkProgressState) => void
 ): Promise<void> {
@@ -357,9 +402,7 @@ export async function runChunkedAudit(
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        numContrato,
-        eventoTitular: params.eventoTitular,
-        eventoDependente: params.eventoDependente,
+        loteId,
         chunkSize: 15,
       }),
     });
@@ -382,7 +425,7 @@ export async function runChunkedAudit(
  * Executa o loop chunked de Sincronização do Histórico de Saúde respeitando o Disjuntor.
  */
 export async function runChunkedHistorySync(
-  numContrato: string,
+  loteId: string,
   params: FolhaContextParams,
   onProgress: (state: ChunkProgressState) => void
 ): Promise<{ disjuntorAcionado: boolean; motivoDisjuntor?: string | null }> {
@@ -393,13 +436,11 @@ export async function runChunkedHistorySync(
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        numContrato,
+        loteId,
         anoComp: params.anoComp,
         mesComp: params.mesComp,
         nroPeriodo: params.nroPeriodo,
         dtPagto: `${params.dtPagto}T00:00:00-03:00`,
-        codEventoTitular: params.eventoTitular,
-        codEventoDependente: params.eventoDependente,
         reprocessarErros: params.reprocessarErros,
         chunkSize: 10,
       }),
@@ -430,7 +471,7 @@ export async function runChunkedHistorySync(
  * Executa o loop chunked de Sincronização do Envelope de Pagamento (PFMOVTEMP / Upsert).
  */
 export async function runChunkedEnvelopeSync(
-  numContrato: string,
+  loteId: string,
   params: FolhaContextParams,
   onProgress: (state: ChunkProgressState) => void
 ): Promise<{ disjuntorAcionado: boolean; motivoDisjuntor?: string | null }> {
@@ -441,12 +482,10 @@ export async function runChunkedEnvelopeSync(
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        numContrato,
+        loteId,
         anoComp: params.anoComp,
         mesComp: params.mesComp,
         dataInclusao: `${params.dtPagto}T00:00:00-03:00`,
-        codEventoTitular: params.eventoTitular,
-        codEventoDependente: params.eventoDependente,
         reprocessarErros: params.reprocessarErros,
         chunkSize: 10,
       }),
@@ -477,7 +516,7 @@ export async function runChunkedEnvelopeSync(
  * Executa o loop chunked do Botão de Pânico (DELETE de recibos no Envelope RM).
  */
 export async function runChunkedPanicRevert(
-  numContrato: string,
+  loteId: string,
   onProgress: (state: ChunkProgressState) => void
 ): Promise<void> {
   let processed = 0;
@@ -486,7 +525,7 @@ export async function runChunkedPanicRevert(
     const res = await fetch("/api/agents/unimed/revert-envelope", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ numContrato, chunkSize: 10 }),
+      body: JSON.stringify({ loteId, chunkSize: 10 }),
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.mensagem || "Falha ao reverter envelope.");

@@ -70,6 +70,14 @@ export class ModuleAccessError extends Error {
   }
 }
 
+/** Lote (execução) inexistente ou de outra empresa. */
+export class AgentRunNotFoundError extends Error {
+  constructor(message = "Lote não encontrado. Atualize a página e escolha o lote de novo.") {
+    super(message);
+    this.name = "AgentRunNotFoundError";
+  }
+}
+
 /**
  * Carrega a assinatura e a carência de um módulo e avalia o acesso.
  */
@@ -174,7 +182,7 @@ export interface AgentOperationOptions {
   permission: PermissionAction;
   /** `upload` cria uma nova carga; `run` opera uma execução existente (`runKey`). */
   intent: "upload" | "run";
-  /** Chave da execução (para a Unimed, o `num_contrato`). Obrigatória em `intent: "run"`. */
+  /** Chave da execução (para a Unimed, o id do lote). Obrigatória em `intent: "run"`. */
   runKey?: string;
   agentSlug?: string;
   /** true quando a operação grava no RM e, portanto, reserva a carga grátis. */
@@ -236,40 +244,26 @@ export async function guardAgentOperation(
 }
 
 /**
- * Garante a existência da execução em `agent_runs` e devolve o seu id.
+ * Id do lote (execução em `agent_runs`) da empresa. O lote nasce no upload; aqui só é procurado
+ * (antes a execução era criada se faltasse, o que deixaria a tela criar lotes vazios).
+ *
+ * @throws {AgentRunNotFoundError} quando o lote não existe nesta empresa
  */
 async function ensureAgentRunId(
   ctx: ActiveOrgContext,
   agentSlug: string,
   referenceKey: string
 ): Promise<string> {
-  const { error: upsertError } = await createAdminClient().from("agent_runs").upsert(
-    {
-      organization_id: ctx.organizationId,
-      agent_slug: agentSlug,
-      reference_key: referenceKey,
-      created_by: ctx.user.id,
-    },
-    {
-      onConflict: "organization_id,agent_slug,reference_key",
-      ignoreDuplicates: true,
-    }
-  );
-
-  if (upsertError) throw upsertError;
-
   const { data, error } = await createAdminClient()
     .from("agent_runs")
     .select("id")
     .eq("organization_id", ctx.organizationId)
     .eq("agent_slug", agentSlug)
     .eq("reference_key", referenceKey)
-    .single();
+    .maybeSingle();
 
-  if (error || !data) {
-    throw error ?? new Error("Não foi possível resolver a execução do agente.");
-  }
-
+  if (error) throw error;
+  if (!data) throw new AgentRunNotFoundError();
   return data.id as string;
 }
 
@@ -302,7 +296,7 @@ export async function finalizeFreeLoadIfDone(
   ctx: ActiveOrgContext,
   moduleSlug: string,
   runId: string,
-  numContrato: string
+  batchId: string
 ): Promise<void> {
   const access = await loadModuleAccess(ctx.organizationId, moduleSlug);
 
@@ -315,7 +309,7 @@ export async function finalizeFreeLoadIfDone(
       .from("unimed_staging")
       .select("id", { count: "exact", head: true })
       .eq("organization_id", ctx.organizationId)
-      .eq("num_contrato", numContrato);
+      .eq("batch_id", batchId);
 
   const [open, done] = await Promise.all([
     base().in("status_integracao", [2, 5, 6, 8]),
@@ -333,6 +327,7 @@ export async function finalizeFreeLoadIfDone(
 /**
  * Converte erros dos guardas em resposta HTTP. Retorna `null` para erros não relacionados.
  * - ModuleAccessError -> 402 (pagamento necessário)
+ * - AgentRunNotFoundError -> 404 (lote inexistente)
  * - Erro de RBAC      -> 403
  * - AuthRequiredError  -> 401 (sem sessão)
  * - ZodError           -> 400 (corpo da requisição inválido)
@@ -359,6 +354,10 @@ export function guardErrorResponse(error: unknown): NextResponse | null {
       { status: "BLOQUEADO", codigo: "MODULO_BLOQUEADO", mensagem: error.message },
       { status: 402 }
     );
+  }
+
+  if (error instanceof AgentRunNotFoundError) {
+    return NextResponse.json({ status: "ERRO", mensagem: error.message }, { status: 404 });
   }
 
   if (error instanceof Error && error.message.includes("Acesso negado (RBAC)")) {

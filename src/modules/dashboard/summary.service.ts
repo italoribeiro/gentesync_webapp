@@ -35,8 +35,14 @@
 /**
  * Linha de `agent_runs` consumida pelo resumo.
  */
+import { formatCompetence } from "@/modules/unimed/batch";
+
 export interface RawAgentRunRecord {
   reference_key: string;
+  /** Lote (014): número sequencial, contrato e competência (1º dia do mês). */
+  batch_number?: number | null;
+  contract_number?: string | null;
+  competence?: string | null;
   status: string;
   total_rows: number | string | null;
   total_amount: number | string | null;
@@ -46,7 +52,10 @@ export interface RawAgentRunRecord {
 
 export interface AggregatedBatch {
   batchId: string;
+  /** "Lote 3 · Novembro/26". */
   competence: string;
+  /** "Contrato 51994042060". */
+  contract: string;
   createdAt: string;
   totalRecords: number;
   totalAmountCents: number;
@@ -109,7 +118,8 @@ export function buildDashboardSummary(
 
     return {
       batchId: run.reference_key,
-      competence: `Contrato ${run.reference_key}`,
+      competence: `${run.batch_number ? `Lote ${run.batch_number}` : "Lote sem número"} · ${formatCompetence(run.competence)}`,
+      contract: run.contract_number ? `Contrato ${run.contract_number}` : "Contrato não identificado",
       createdAt: run.created_at,
       totalRecords,
       totalAmountCents,

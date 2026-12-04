@@ -34,7 +34,10 @@ import type { OrganizationEntitlements } from "@/modules/billing/entitlements";
  */
 export interface DashboardBatchItem {
   batchId: string;
+  /** "Lote 3 · Novembro/26". */
   competence: string;
+  /** "Contrato 51994042060". */
+  contract: string;
   createdAt: string;
   totalRecords: number;
   totalAmountCents: number;

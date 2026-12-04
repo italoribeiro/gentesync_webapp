@@ -44,7 +44,7 @@ export function PlanChangeConfirm({ preview, busy, onConfirm, onCancel }: PlanCh
     <ViewCard padding="lg" title={TITLE[preview.kind]}>
       <div className="space-y-4">
         <p className="flex flex-wrap items-center gap-2 text-sm font-medium text-slate-800">
-          {preview.fromPlan.name}
+          {preview.fromPlan?.name ?? "Sem plano"}
           <ArrowRight className="h-4 w-4 text-slate-400" />
           {preview.toPlan.name}
         </p>

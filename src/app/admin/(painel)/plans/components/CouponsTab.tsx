@@ -24,6 +24,7 @@
  * =========================================================================================
  */
 
+import { useConfirm } from "@/components/confirm-dialog";
 import { useState } from "react";
 import { Link2, Plus } from "lucide-react";
 import { AlertBanner } from "@/components/alert-banner";
@@ -52,6 +53,7 @@ function parseMoney(text: string): number | null {
 export function CouponsTab() {
   const { data, error, loading, reload } = useAdminData(fetchAdminCoupons);
   const plans = useAdminData(() => fetchAdminPlans(false));
+  const confirm = useConfirm();
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
@@ -196,7 +198,11 @@ export function CouponsTab() {
                       {coupon.redemptions === 0 && (
                         <button
                           type="button"
-                          onClick={() => window.confirm(`Excluir o cupom ${coupon.code}?`) && run(() => deleteAdminCoupon(coupon.id), "Cupom excluído.")}
+                          onClick={async () => {
+                            if (await confirm({ title: `Excluir o cupom ${coupon.code}?`, message: "Ele nunca foi usado; a exclusão não pode ser desfeita.", tone: "danger" })) {
+                              void run(() => deleteAdminCoupon(coupon.id), "Cupom excluído.");
+                            }
+                          }}
                           className="rounded-md px-2 py-1 text-xs text-red-700 hover:bg-red-50"
                         >
                           Excluir

@@ -23,6 +23,7 @@
  * =========================================================================================
  */
 
+import { useConfirm } from "@/components/confirm-dialog";
 import { useEffect, useState } from "react";
 import { AlertBanner } from "@/components/alert-banner";
 import { DataTable } from "@/components/data-table";
@@ -49,6 +50,7 @@ async function logSecurity(action: "mfa.enroll" | "mfa.unenroll", factorName: st
 }
 
 export default function AdminSecurityPage() {
+  const confirm = useConfirm();
   const [factors, setFactors] = useState<FactorRow[] | null>(null);
   const [version, setVersion] = useState(0);
   const [adding, setAdding] = useState(false);
@@ -78,7 +80,7 @@ export default function AdminSecurityPage() {
       setNotice({ ok: false, text: "Cadastre outro autenticador antes de remover o último." });
       return;
     }
-    if (!window.confirm(`Remover o autenticador "${factor.name}"?`)) return;
+    if (!(await confirm({ title: `Remover o autenticador "${factor.name}"?`, message: "Quem usa este app deixa de conseguir entrar no painel com ele.", tone: "danger" }))) return;
 
     const { error } = await createClient().auth.mfa.unenroll({ factorId: factor.id });
     if (error) {

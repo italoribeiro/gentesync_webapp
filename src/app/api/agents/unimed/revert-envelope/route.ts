@@ -18,6 +18,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getActiveOrgContext } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { fetchAllStagingRows } from "@/lib/unimed-staging";
 import { guardAgentOperation, guardErrorResponse } from "@/lib/subscription-guard";
 import { MODULE_SLUGS, UNIMED_AGENT_SLUG } from "@/modules/billing/module-access";
 import { refreshAgentRunStatus } from "@/lib/agent-runs";
@@ -25,7 +26,8 @@ import { loadOrganizationRmConfig } from "@/lib/rm/client";
 import { deletarMovimentoEnvelopeRm } from "@/lib/rm/pay-envelope";
 
 const revertSchema = z.object({
-  numContrato: z.string().min(1),
+  /** Id do lote (cada importação é um lote; o contrato se repete todo mês). */
+  loteId: z.string().uuid(),
   chunkSize: z.number().int().min(1).max(20).default(10),
 });
 
@@ -41,7 +43,7 @@ export async function POST(request: NextRequest) {
       moduleSlug: MODULE_SLUGS.COPARTICIPACAO,
       permission: "agent:panic",
       intent: "run",
-      runKey: body.numContrato,
+      runKey: body.loteId,
       writesToRm: true,
     });
     const { supabase, organizationId } = ctx;
@@ -49,15 +51,14 @@ export async function POST(request: NextRequest) {
     const stagingDb = createAdminClient();
     const rmConfig = await loadOrganizationRmConfig(supabase, organizationId);
 
-    const { data: sincronizados, error: fetchError } = await stagingDb
-      .from("unimed_staging")
-      .select("id, recibo_rm")
-      .eq("organization_id", organizationId)
-      .eq("num_contrato", body.numContrato)
-      .eq("status_integracao", 7)
-      .not("recibo_rm", "is", null);
-
-    if (fetchError) throw fetchError;
+    // Fatura inteira (paginada): com mais de 1.000 linhas a reversão parava antes do fim.
+    const sincronizados = await fetchAllStagingRows<{ id: number; recibo_rm: string | null }>(stagingDb, {
+      organizationId,
+      batchId: body.loteId,
+      columns: "id, recibo_rm",
+      statuses: [7],
+      withReceipt: true,
+    });
 
     if (!sincronizados || sincronizados.length === 0) {
       return NextResponse.json({
@@ -113,7 +114,7 @@ export async function POST(request: NextRequest) {
 
     const recibosRestantes = Math.max(0, todosRecibos.length - loteAtual.length);
 
-    await refreshAgentRunStatus(ctx, UNIMED_AGENT_SLUG, body.numContrato);
+    await refreshAgentRunStatus(ctx, UNIMED_AGENT_SLUG, body.loteId);
 
     return NextResponse.json({
       status: recibosRestantes > 0 ? "EM_ANDAMENTO" : "CONCLUIDO",

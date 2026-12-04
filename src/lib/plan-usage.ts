@@ -5,7 +5,7 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    29/11/2026
- * VERSÃO:  1.2.0
+ * VERSÃO:  1.3.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Aplica o limite de vidas do plano (`plans.max_lives`) ao agente Unimed:
@@ -34,6 +34,7 @@
  * - [30/11/2026] v1.1.0: Cortesia (plano da cortesia, ciclo mensal) e carga grátis extra (rodada e
  *   limite próprios).
  * - [02/12/2026] v1.2.0: `countOutOfPlanLives` (card "Seu plano" e convite ao upgrade).
+ * - [03/12/2026] v1.3.0: Vidas e readmissão por lote (`batch_id`), não mais pelo número do contrato.
  * =========================================================================================
  */
 
@@ -182,7 +183,7 @@ export async function countOutOfPlanLives(organizationId: string): Promise<numbe
   for (let from = 0; ; from += PAGE_SIZE) {
     const { data, error } = await admin
       .from("unimed_staging")
-      .select("id, num_contrato, cpf_titular, nome_usou, nome_titular")
+      .select("id, batch_id, cpf_titular, nome_usou, nome_titular")
       .eq("organization_id", organizationId)
       .eq("status_integracao", STATUS_OUT_OF_PLAN)
       .order("id")
@@ -272,7 +273,8 @@ export async function releaseLivesOfReference(
 
 interface OutOfPlanRow extends LifeSource {
   id: number;
-  num_contrato: string;
+  /** Lote da linha (as vidas readmitidas contam no lote dela). */
+  batch_id: string | null;
 }
 
 /**
@@ -290,7 +292,7 @@ export async function releaseOutOfPlanRows(
   for (let from = 0; ; from += PAGE_SIZE) {
     const { data, error } = await admin
       .from("unimed_staging")
-      .select("id, num_contrato, cpf_titular, nome_usou, nome_titular")
+      .select("id, batch_id, cpf_titular, nome_usou, nome_titular")
       .eq("organization_id", organizationId)
       .eq("status_integracao", STATUS_OUT_OF_PLAN)
       .order("id")
@@ -316,16 +318,17 @@ export async function releaseOutOfPlanRows(
   if (allocation.admittedIndexes.length === 0) return 0;
 
   const admitted = allocation.admittedIndexes.map((index) => rows[index]);
-  const livesByContract = new Map<string, Set<string>>();
+  const livesByBatch = new Map<string, Set<string>>();
 
   for (const row of admitted) {
-    const lives = livesByContract.get(row.num_contrato) ?? new Set<string>();
+    if (!row.batch_id) continue;
+    const lives = livesByBatch.get(row.batch_id) ?? new Set<string>();
     lives.add(lifeKey(row));
-    livesByContract.set(row.num_contrato, lives);
+    livesByBatch.set(row.batch_id, lives);
   }
 
-  for (const [contract, lives] of livesByContract) {
-    await recordAdmittedLives(organizationId, moduleSlug, policy.cycleKey, contract, [...lives]);
+  for (const [batchId, lives] of livesByBatch) {
+    await recordAdmittedLives(organizationId, moduleSlug, policy.cycleKey, batchId, [...lives]);
   }
 
   const ids = admitted.map((row) => row.id);
@@ -340,8 +343,8 @@ export async function releaseOutOfPlanRows(
     if (error) throw error;
   }
 
-  for (const contract of livesByContract.keys()) {
-    await refreshAgentRunStatusAsSystem(organizationId, UNIMED_AGENT_SLUG, contract);
+  for (const batchId of livesByBatch.keys()) {
+    await refreshAgentRunStatusAsSystem(organizationId, UNIMED_AGENT_SLUG, batchId);
   }
 
   return ids.length;

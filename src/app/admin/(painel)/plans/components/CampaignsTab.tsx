@@ -25,6 +25,7 @@
  * =========================================================================================
  */
 
+import { useConfirm } from "@/components/confirm-dialog";
 import { useState } from "react";
 import { Plus } from "lucide-react";
 import { AlertBanner } from "@/components/alert-banner";
@@ -56,6 +57,7 @@ function offerLabel(campaign: AdminCampaignView): string {
 export function CampaignsTab() {
   const { data, error, loading, reload } = useAdminData(fetchAdminCampaigns);
   const plans = useAdminData(() => fetchAdminPlans(false));
+  const confirm = useConfirm();
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
@@ -120,7 +122,7 @@ export function CampaignsTab() {
   }
 
   async function handleEnd(campaign: AdminCampaignView) {
-    if (!window.confirm(`Encerrar "${campaign.name}" agora? Novos clientes deixam de receber; quem já entrou mantém a oferta.`)) return;
+    if (!(await confirm({ title: `Encerrar "${campaign.name}" agora?`, message: "Novos clientes deixam de receber; quem já entrou mantém a oferta.", tone: "warning" }))) return;
     try {
       const result = await endAdminCampaign(campaign.id);
       setNotice({ ok: true, text: `Campanha encerrada (${result.canceledScheduled} oferta(s) ainda não iniciada(s) cancelada(s)).` });

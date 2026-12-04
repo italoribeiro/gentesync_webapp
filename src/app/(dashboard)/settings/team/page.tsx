@@ -20,6 +20,7 @@
  * =========================================================================================
  */
 
+import { useConfirm } from "@/components/confirm-dialog";
 import { useEffect, useState } from "react";
 import {
   AlertCircle,
@@ -45,6 +46,7 @@ const ROLE_LABELS: Record<string, string> = {
 };
 
 export default function TeamSettingsPage() {
+  const confirm = useConfirm();
   const [members, setMembers] = useState<TeamMember[]>([]);
   const [currentUserId, setCurrentUserId] = useState<string>("");
   const [loading, setLoading] = useState(true);
@@ -129,7 +131,7 @@ export default function TeamSettingsPage() {
   }
 
   async function handleRemove(member: TeamMember) {
-    if (!confirm(`Remover o acesso de ${member.email}?`)) return;
+    if (!(await confirm({ title: "Remover o acesso?", message: `${member.email} deixa de entrar no GenteSync desta empresa.`, tone: "danger" }))) return;
     setError(null);
     setSuccess(null);
 

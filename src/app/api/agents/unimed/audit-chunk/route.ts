@@ -16,6 +16,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { folhaEventsOf, missingFolhaEvents, missingFolhaEventsMessage } from "@/modules/unimed/folha-events";
 import { getActiveOrgContext } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { guardAgentOperation, guardErrorResponse } from "@/lib/subscription-guard";
@@ -25,9 +26,9 @@ import { loadOrganizationRmConfig } from "@/lib/rm/client";
 import { consultarBeneficiarioRm } from "@/lib/rm/lookup";
 
 const auditChunkSchema = z.object({
-  numContrato: z.string().min(1),
-  eventoTitular: z.string().optional(),
-  eventoDependente: z.string().optional(),
+  /** Id do lote (cada importação é um lote; o contrato se repete todo mês). */
+  loteId: z.string().uuid(),
+  // Eventos não vêm mais do navegador: sempre os da Conexão RM.
   chunkSize: z.number().int().min(1).max(30).default(15),
 });
 
@@ -43,19 +44,24 @@ export async function POST(request: NextRequest) {
       moduleSlug: MODULE_SLUGS.COPARTICIPACAO,
       permission: "agent:execute",
       intent: "run",
-      runKey: body.numContrato,
+      runKey: body.loteId,
     });
     const { supabase, organizationId } = ctx;
     // Gravações no staging só pelo servidor (o usuário não grava direto: limite de vidas e estados).
     const stagingDb = createAdminClient();
     const rmConfig = await loadOrganizationRmConfig(supabase, organizationId);
+    // Eventos só da Conexão RM (Eventos da Folha); sem eles a etapa é recusada.
+    const faltando = missingFolhaEvents(folhaEventsOf(rmConfig), "saude");
+    if (faltando.length > 0) {
+      return NextResponse.json({ status: "ERRO", mensagem: missingFolhaEventsMessage(faltando) }, { status: 422 });
+    }
 
     // 1. Busca o próximo lote de registros pendentes (Status 1)
     const { data: pendentes, error: fetchError } = await stagingDb
       .from("unimed_staging")
       .select("id, funcional_titular, nome_usou, nome_titular")
       .eq("organization_id", organizationId)
-      .eq("num_contrato", body.numContrato)
+      .eq("batch_id", body.loteId)
       .eq("status_integracao", 1)
       .order("id", { ascending: true })
       .limit(body.chunkSize);
@@ -121,8 +127,8 @@ export async function POST(request: NextRequest) {
 
           const eventoResolvido =
             nroDepend === "0"
-              ? body.eventoTitular || rmConfig.evtSaudeTitular || null
-              : body.eventoDependente || rmConfig.evtSaudeDependente || null;
+              ? rmConfig.evtSaudeTitular?.trim() || null
+              : rmConfig.evtSaudeDependente?.trim() || null;
 
           const isDemitido = codSituacao.toUpperCase() === "D";
 
@@ -173,10 +179,10 @@ export async function POST(request: NextRequest) {
       .from("unimed_staging")
       .select("id", { count: "exact", head: true })
       .eq("organization_id", organizationId)
-      .eq("num_contrato", body.numContrato)
+      .eq("batch_id", body.loteId)
       .eq("status_integracao", 1);
 
-    await refreshAgentRunStatus(ctx, UNIMED_AGENT_SLUG, body.numContrato);
+    await refreshAgentRunStatus(ctx, UNIMED_AGENT_SLUG, body.loteId);
 
     return NextResponse.json({
       status: restantes && restantes > 0 ? "EM_ANDAMENTO" : "CONCLUIDO",

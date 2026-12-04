@@ -15,15 +15,19 @@
  *
  * CHANGELOG:
  * - [24/11/2026] v1.0.0: Criação do componente PanicButton com proteção RBAC.
+ * - [03/12/2026] v1.1.0: Confirmações no diálogo do sistema (`useConfirm`), citando o lote.
  * =========================================================================================
  */
 
 import { RotateCcw, Trash2 } from "lucide-react";
+import { useConfirm } from "@/components/confirm-dialog";
 
 interface PanicButtonProps {
   visible: boolean;
   disabled: boolean;
   hasEnvelopeRecords: boolean;
+  /** Rótulo do lote aberto ("Contrato X · Lote N · Novembro/26"), citado na confirmação. */
+  batchLabel: string | null;
   onRevertEnvelope: () => void;
   onDeleteContract: () => void;
 }
@@ -32,10 +36,13 @@ export function PanicButton({
   visible,
   disabled,
   hasEnvelopeRecords,
+  batchLabel,
   onRevertEnvelope,
   onDeleteContract,
 }: PanicButtonProps) {
+  const confirm = useConfirm();
   if (!visible) return null;
+  const lote = batchLabel ?? "este lote";
 
   return (
     <div className="flex items-center gap-2">
@@ -43,14 +50,13 @@ export function PanicButton({
         <button
           type="button"
           disabled={disabled}
-          onClick={() => {
-            if (
-              window.confirm(
-                "BOTÃO DE PÂNICO: Deseja estornar (DELETE) todos os lançamentos já enviados ao Envelope RM desta fatura?"
-              )
-            ) {
-              onRevertEnvelope();
-            }
+          onClick={async () => {
+            const ok = await confirm({
+              title: "Reverter o envelope no RM?",
+              message: `${lote}\nOs lançamentos deste lote no Envelope do RM serão excluídos e poderão ser reenviados.`,
+              tone: "warning",
+            });
+            if (ok) onRevertEnvelope();
           }}
           className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-xs font-semibold transition"
         >
@@ -62,14 +68,13 @@ export function PanicButton({
       <button
         type="button"
         disabled={disabled}
-        onClick={() => {
-          if (
-            window.confirm(
-              "Tem certeza que deseja EXCLUIR toda a carga desta fatura da Staging?"
-            )
-          ) {
-            onDeleteContract();
-          }
+        onClick={async () => {
+          const ok = await confirm({
+            title: "Excluir a carga?",
+            message: `${lote}\nTodas as linhas serão apagadas. O que já foi enviado ao RM não é desfeito.`,
+            tone: "danger",
+          });
+          if (ok) onDeleteContract();
         }}
         className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white text-xs font-semibold transition"
       >

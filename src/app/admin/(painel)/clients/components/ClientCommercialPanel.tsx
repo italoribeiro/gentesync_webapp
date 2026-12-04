@@ -29,6 +29,7 @@
  * =========================================================================================
  */
 
+import { useConfirm } from "@/components/confirm-dialog";
 import { useState } from "react";
 import { DataTable } from "@/components/data-table";
 import { StatusPill } from "@/components/status-pill";
@@ -70,6 +71,7 @@ function parseMoneyToCents(text: string): number | null {
 
 export function ClientCommercialPanel({ clientId, commercial, onChanged }: ClientCommercialPanelProps) {
   const today = commercial.today;
+  const confirm = useConfirm();
   const [busy, setBusy] = useState<string | null>(null);
 
   // Desconto
@@ -130,8 +132,8 @@ export function ClientCommercialPanel({ clientId, commercial, onChanged }: Clien
     });
   }
 
-  function handleEndDiscount(discountId: string) {
-    if (!window.confirm("Encerrar este desconto hoje? As próximas cobranças voltam ao preço de tabela.")) return;
+  async function handleEndDiscount(discountId: string) {
+    if (!(await confirm({ title: "Encerrar este desconto hoje?", message: "As próximas cobranças voltam ao preço de tabela.", tone: "warning" }))) return;
     void run(`end-${discountId}`, async () => {
       await endClientDiscount(clientId, discountId);
       return "Desconto encerrado.";
@@ -147,8 +149,8 @@ export function ClientCommercialPanel({ clientId, commercial, onChanged }: Clien
     });
   }
 
-  function handleEndCourtesy() {
-    if (!window.confirm("Encerrar a cortesia agora? A cobrança volta a ser gerada.")) return;
+  async function handleEndCourtesy() {
+    if (!(await confirm({ title: "Encerrar a cortesia agora?", message: "A cobrança volta a ser gerada.", tone: "warning" }))) return;
     void run("end-courtesy", async () => {
       const result = await endClientCourtesy(clientId);
       return result.nextDueDate

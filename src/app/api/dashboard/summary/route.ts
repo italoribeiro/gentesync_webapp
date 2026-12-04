@@ -85,7 +85,7 @@ export async function GET() {
     // o papel authenticated não tem privilégio de tabela em agent_runs.
     const { data: rows, error } = await createAdminClient()
       .from("agent_runs")
-      .select("reference_key, status, total_rows, total_amount, created_at, metadata")
+      .select("reference_key, batch_number, contract_number, competence, status, total_rows, total_amount, created_at, metadata")
       .eq("organization_id", orgId)
       .order("created_at", { ascending: false });
 

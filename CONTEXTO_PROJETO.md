@@ -14,9 +14,11 @@
 > como público: nunca escreva
 > pessoais ou dados reais de clientes.
 
-**Última atualização do contexto:** 02/12/2026. **Fases 1 a 6 concluídas e enviadas** (a 4 foi para a `main` em `c763e56`).
-**Fase 7 (meu plano, upgrade e retenção) em andamento:** Etapa A pronta e enviada; Etapa B decidida, a fazer. Segurança do
-staging e migrations reconciliadas (001..013) em 02/12/2026. Tudo enviado à `main` (perguntar antes de cada push). Veja "Onde o trabalho parou" (seção 2) e o
+**Última atualização do contexto:** 03/12/2026. **Fases 1 a 6 concluídas e enviadas.** Fase 7: Etapa A pronta; Etapa B
+decidida, a fazer. Em 03/12/2026 entrou o bloco "processamento do agente Unimed": **lotes de importação** (migration 014),
+eventos da folha só da Conexão RM, faturas com mais de 1.000 linhas, CPF sem zero à esquerda, filtros e paginação,
+biblioteca de planilhas atualizada, empresas sem plano e o **diálogo de confirmação** do sistema. Migrations 001..014
+aplicadas. Tudo enviado à `main` (perguntar antes de cada push; juntar funcionalidades antes de cada commit). Veja "Onde o trabalho parou" (seção 2) e o
 backlog no `ROADMAP.md`.
 
 ---
@@ -106,7 +108,24 @@ TypeScript (seção 18).
 | Preços reais, tela de administrador de billing, estorno/chargeback, Asaas produção, NFS-e, Pix Automático | ❌ Backlog |
 
 ### Onde o trabalho parou
-**02/12/2026 (fim do dia), tudo enviado à `main` e em produção:**
+**03/12/2026, tudo enviado à `main` e em produção (commit do bloco "processamento do agente Unimed"):**
+- **Lotes** (pedido do Italo): cada importação é um lote "Contrato X · Lote N · Mês/AA"; competência = mês da fatura,
+  informada no upload com sugestão pelo nome do arquivo; folha preenchida com o mesmo mês; mesmo contrato + mesma competência
+  bloqueado, salvo **planilha complementar** confirmada; numeração sequencial por empresa que nunca se repete
+  (`agent_batch_counters`). Seção 8, "Lotes". **O Italo ainda vai confirmar** que a competência é o mês da fatura.
+- **Eventos da Folha** só da Conexão RM (4 eventos, só leitura na tela; rotas recusam com 422 se faltar cadastro).
+- **Faturas grandes:** leitura completa paginada (antes 1.000 linhas: cards errados e, no envio ao RM, valor parcial por
+  pessoa); seletor de lotes pelas execuções; card "Total na Planilha" com lidas/rejeitadas.
+- **CPF sem zero à esquerda** (arquivo com coluna numérica) completado antes da validação: o CSV do SEBRAE passou de 2.314
+  para 3.413 linhas válidas.
+- **Tabelas** Analítica e Sintéticas com filtros e paginação (`AnalyticTable`, `PreviewTable`, `table-pagination`).
+- **Diálogo de confirmação** do sistema (`components/confirm-dialog.tsx`, `useConfirm`): substituiu os 12 `window.confirm`.
+- **Empresas sem plano** (assinatura `manual`): o painel define o plano inicial sem cobrança.
+- **SheetJS/xlsx 0.20.3** em `vendor/` (corrige 2 CVEs); `.vscode/` com Tailwind v4 e ESLint; ESLint sem problemas.
+- **CSV do SEBRAE removido do GitHub** (histórico reescrito com force push); `artefatos/` ignorada pelo git; o arquivo fica
+  só na máquina do usuário (`artefatos/` e `Documents\GenteSync_artefatos`).
+
+**Antes (02/12/2026), também em produção:**
 - Fase 4 enviada; **Fase 7 Etapa A** ("Plano & Assinatura" no menu do proprietário, card "Seu plano" com vidas do ciclo e
   atalho de upgrade).
 - **Segurança:** migration 012 (RLS por papel em `unimed_staging` e `rm_connections`) e 013 (staging gravado só pelo
@@ -115,9 +134,10 @@ TypeScript (seção 18).
 - **Testes feitos:** carga grátis com 50 vidas e readmissão "Fora do plano" por webhook real.
 - **Migrations reconciliadas:** 001 limpa e 002 reescrita; 001..013 num banco vazio reproduzem a produção.
 - **README reescrito**; CHANGELOG sem duplicatas.
-- **O Italo já cadastrou o autenticador dele** no painel (MFA).
+- **Autenticador do Italo:** ele disse que cadastrou, mas em 03/12/2026 o admin só tinha os 2 autenticadores do Euder
+  ("Euder-Gentesync" e "Euder-GenteSync-Browser"); confirmar com ele.
 
-**Próximo:** Fase 7 Etapa B (seção 10). **Pendentes com o usuário:** papéis e permissões (ele vai discutir com o Italo; ex.:
+**Próximo:** Fase 7 Etapa B (seção 10) ou a etapa de **testes automatizados** (Vitest). **Pendentes com o usuário:** papéis e permissões (ele vai discutir com o Italo; ex.:
 o operador poder "Excluir Carga", hoje só owner/admin pela permissão `agent:panic`; **não mexer até decidirem**); carga grátis
 extra para assinatura cancelada (deixar quieto); provedor de e-mail (Resend sugerido; falta saber se há domínio próprio);
 banco de desenvolvimento (aguarda a senha do banco). O texto abaixo é o estado de 01/12/2026.
@@ -200,7 +220,8 @@ src/
 │   └── page.tsx robots.ts sitemap.ts manifest.ts layout.tsx   # Landing + SEO
 ├── components/                       # Widgets compartilhados (kebab-case): view-card, alert-banner, status-pill, page-header,
 │                                     #   empty-state, sidebar-nav-link, sidebar-module-group, dashboard-sidebar,
-│                                     #   copy-field, segmented-control, data-table, kpi-card, side-panel
+│                                     #   copy-field, segmented-control, data-table, kpi-card, side-panel, confirm-dialog
+│                                     #   (useConfirm: perguntas Sim/Não), table-pagination
 │   └── plans/                        #   plan-card, plan-grid, plans-showcase (vitrine reutilizável: home, cobrança, painel)
 ├── app/admin/                        # Painel da plataforma: mfa/ (2ª etapa) e (painel)/ (layout com guarda + telas)
 ├── app/api/admin/                    # APIs do painel (overview, settings, plans, clients, clients/[id], sync, support, monitor, security-log)
@@ -228,7 +249,7 @@ src/
 scripts/register-asaas-webhook.mjs    # Provisionamento do webhook (idempotente; --apply)
 scripts/grant-platform-admin.mjs      # Concede/retira acesso ao /admin (ensaio por padrão; --create, --revoke, --apply)
 scripts/apply-migration.mjs           # Aplica migration pela Management API: ensaio por padrão, --apply para gravar
-supabase/migrations/001..013_*.sql    # Ver seção 6
+supabase/migrations/001..014_*.sql    # Ver seção 6
 vercel.json                           # Cron diário
 ```
 
@@ -246,6 +267,12 @@ vercel.json                           # Cron diário
   (não desfaz a política da 008).
 - `003_security_hardening.sql`: remove `authenticated_insert_organizations` e `authenticated_insert_own_membership`.
 - `004_billing_foundation.sql`: tabelas de billing, triggers de imutabilidade, RLS e `claim_free_load`.
+- `014_unimed_batches.sql` (**aplicada em 03/12/2026**): **lotes de importação** (pedido do Italo: o número do contrato se
+  repete todo mês e não identifica a importação). `agent_runs` = lote: `reference_key` = id do lote, `batch_number` (Lote 1, 2,
+  3... por empresa, via `agent_batch_counters` + `next_batch_number()` atômico; número nunca reaproveitado),
+  `contract_number`, `competence` (mês da fatura, 1º dia). `unimed_staging.batch_id` e `plan_usage_lives.reference_key` =
+  id do lote. Lotes antigos convertidos (Lote 1, competência nula). **O código implantado antes do lote não funciona com
+  esta migration: publicar o código do lote junto.**
 - `013_staging_server_only_writes.sql` (**aplicada em 02/12/2026, depois do deploy de `5c9e280`; testada na produção**): o usuário só lê `unimed_staging`; remove as políticas de escrita da 012 e as permissões de
   insert/update/delete e da sequência. Todas as gravações passam pelas rotas `/api/agents/unimed/*` com a `service_role`
   (`stagingDb = createAdminClient()`, sempre filtrando `organization_id`), depois de `guardAgentOperation` (permissão,
@@ -375,10 +402,33 @@ vercel.json                           # Cron diário
 Reversão ("botão de pânico"): DELETE no RM, 7 volta para 5.
 
 ### Rotas (todas por lotes/chunks, por limite de tempo serverless)
-`POST /api/agents/unimed/upload` (Excel → staging, trava de duplicidade por contrato) · `audit-chunk` (consulta o RM,
-paralelo controlado) · `sync-history-chunk` (Map-Reduce, disjuntor) · `sync-envelope-chunk` (Map-Reduce, upsert silencioso
-POST→PUT) · `revert-envelope` · `GET/DELETE staging` (listagem e estorno do lote). O front orquestra os loops em
-`services/unimed-agent.service.ts`.
+`POST /api/agents/unimed/upload` (planilha .xlsx/.xls/.csv + `competencia` → lote novo no staging) · `audit-chunk` (consulta o
+RM, paralelo controlado) · `sync-history-chunk` (Map-Reduce, disjuntor) · `sync-envelope-chunk` (Map-Reduce, upsert
+silencioso POST→PUT) · `revert-envelope` · `GET /staging?lote=` (lotes da empresa + linhas do lote) · `DELETE /staging?lote=`
+(Excluir Carga). Todas as rotas de operação recebem `loteId` (uuid); a guarda devolve 404 para lote inexistente (não cria
+mais execução). O front orquestra os loops em `services/unimed-agent.service.ts`.
+
+### Lotes de importação (03/12/2026, migration 014)
+- O número do contrato se repete todo mês; cada importação é um **lote** = linha de `agent_runs` (`reference_key` = id do
+  lote, `batch_number`, `contract_number`, `competence` = 1º dia do mês da fatura). `unimed_staging.batch_id` e
+  `plan_usage_lives.reference_key` apontam para o lote. Rótulo: `batchLabel` ("Contrato 51994042060 · Lote 3 ·
+  Novembro/26"); lotes antigos aparecem com "competência não informada".
+- Numeração: `next_batch_number(org, agente)` (contador atômico `agent_batch_counters`), nunca reaproveitada.
+- Upload: competência obrigatória (`AAAA-MM`), sugerida por `suggestCompetence` (mês do nome do arquivo, senão o atual).
+  Mesmo contrato + mesma competência → 409 `DUPLICADO` com `podeConfirmarComplemento`; a tela pergunta no diálogo e reenvia
+  com `confirmarComplemento=true` (`metadata.complemento = true`). Falha no meio desfaz linhas, vidas e o lote.
+- A competência da folha (Ano/Mês Comp.) vem preenchida com o mês do lote. Regras puras em `modules/unimed/batch.ts`.
+
+### Eventos da Folha, leitura completa e telas (03/12/2026)
+- Os 4 eventos (Histórico Saúde e Envelope, titular e dependente) vêm só de `/settings/rm` → "3. Eventos da Folha"
+  (`modules/unimed/folha-events.ts`). A tela mostra só para leitura; as rotas ignoram evento do navegador e recusam (422) a
+  etapa se faltar cadastro. Histórico usa o evento da auditoria (ou o de saúde); envelope usa sempre o de envelope.
+- `lib/unimed-staging.ts` (`fetchAllStagingRows`) lê o lote inteiro em páginas de 1.000 (limite do PostgREST) na tela, no
+  envio de histórico/envelope e na reversão.
+- Parser: `normalizeCpf` completa CPF de 9 ou 10 dígitos com zeros antes da validação do dígito verificador.
+- Tabela Analítica (busca nome/chapa/CPF/motivo, status, situação RM) e Sintéticas (busca chapa/coligada, evento) com
+  paginação 25/50/100 e totais do filtro (`modules/unimed/table-filters.ts`). O envio ao RM manda a prévia inteira.
+- Confirmações (Excluir Carga, Reverter Envelope, planilha complementar) no diálogo do sistema.
 
 ### `agent_runs` e status da execução (`modules/unimed/run-status.ts`)
 Derivado das contagens por `status_integracao`, nesta ordem:
@@ -731,6 +781,11 @@ caracteres sem espaços e sem sequências simples.
   vidas atual: `P:2027-01-02` (limpo: os testes da Fase 3 usaram contratos `TESTE-LIM-*`, já estornados). Para testar a carga
   grátis, use uma empresa nova ou o reset (`gs_seed_test_org.js reset`). **O login e a senha estão com o usuário** (não os registre aqui). Telefones de teste seguem o
   padrão brasileiro `8599` + 7 dígitos.
+- **Estado em 03/12/2026:** a empresa 1 tem o lote do CSV de homologação do SEBRAE ("Contrato 51994042060 · Lote 1 ·
+  competência não informada", 3.413 linhas, R$ 16.482,99, ainda não auditado) e a **conexão RM copiada da EngineNow** (mesmo
+  RM em nuvem, coligada 7; eventos 7028/7029). Só a empresa 1 e a EngineNow têm conexão RM: as duas gravam no **mesmo RM**.
+  A EngineNow também tem esse contrato importado (Lote 1, 2.314 linhas, da importação antes da correção do CPF). Próximo lote
+  da empresa 1 = Lote 2. Nada foi enviado ao RM.
 - **Estado em 02/12/2026 (empresa 1):** plano **até 500 vidas (R$ 399)**, assinatura `sub_7pwo962hmwy9fyyj` ativa; a cobrança
   de janeiro `pay_0_n9ok5hv9vfxv5g` foi corrigida para R$ 399 e **recebida em dinheiro no sandbox**; período pago até
   01/02/2027 (ciclo de vidas `P:2027-02-02`, vazio). **Testes de 02/12/2026:** carga grátis na empresa 2 (deixada como nova e
@@ -850,7 +905,12 @@ caracteres sem espaços e sem sequências simples.
 1. ~~APIs devolviam 500 quando o usuário não estava autenticado~~ (**resolvido em 28/11/2026**: `AuthRequiredError` → 401 e `ZodError` → 400 via `guardErrorResponse`).
 2. ~~`eslint` aponta 2 erros pré-existentes (`react-hooks/set-state-in-effect`)~~ (**resolvido em 02/12/2026**: a carga inicial
    das duas telas só muda o estado quando a resposta chega). `npx eslint .` sem problemas.
-3. **`xlsx` 0.18.5** tem CVEs conhecidas e não recebe correção no npm (`npm audit`: 1 vulnerabilidade alta).
+3. ~~**`xlsx` 0.18.5** com CVEs conhecidas~~ (**resolvido em 03/12/2026**): SheetJS **0.20.3** guardada no projeto em
+   `vendor/xlsx-0.20.3.tgz` (sha256 `8dc73fc3...b99fe8`), instalada como `file:vendor/xlsx-0.20.3.tgz`, como a SheetJS
+   recomenda (o npm parou na 0.18.5; a fonte oficial é https://cdn.sheetjs.com). Corrige o prototype pollution
+   (CVE-2023-30533, até 0.19.2) e o ReDoS (CVE-2024-22363, antes da 0.20.2). `npm audit`: 0 vulnerabilidades. O parser deu
+   resultado idêntico (hash) com as duas versões em 5 arquivos (modelo, 3 planilhas de limite e o CSV de homologação) e o
+   upload real funcionou. Para atualizar no futuro: baixar o tgz novo da CDN para `vendor/` e reinstalar.
 4. `README.md` está parcialmente desatualizado (estrutura de pastas e seções de billing/Asaas/menu).
 5. ~~Migration `002` vazia e conteúdo duplicado na `001`; *drift* entre migrations e banco real~~ (**resolvido em 02/12/2026**,
    seção 6).
@@ -885,6 +945,13 @@ caracteres sem espaços e sem sequências simples.
 13. A faixa de funcionários (`organizations.faixa_funcionarios`) agora só sugere o plano; nada mais depende dela para cobrar.
 
 **Decisões pendentes (perguntar ao usuário)**
+- **Competência do lote** (03/12/2026): adotada como o **mês da fatura**; o usuário vai confirmar com o Italo.
+- **Lote da EngineNow** (`51994042060`, mesmo RM da empresa 1): excluir antes de enviar qualquer coisa ao RM, para não
+  duplicar lançamentos.
+- **Assinaturas `manual` (EngineNow, MAR & CEU, LEVISYS):** liberação gratuita criada na migration 004 para as contas
+  que já existiam antes do billing (ativas, sem plano, sem Asaas, sem limite de vidas). Desde 03/12/2026 o painel define
+  o plano delas ("Trocar plano" vira definição inicial, sem cobrança) e o cliente não vê troca/cancelamento pelo site.
+  Decidir se elas continuam gratuitas ou passam a assinar pelo checkout.
 - **Tailwind (pedido do Italo, 01/12/2026, "usar mais o Tailwind"):** a análise de 02/12 não achou classes fora da forma
   canônica nem avisos no CSS (o `.vscode/` versionado faz o editor ler `*.css` como Tailwind e recomenda a extensão). Aguardam
   resposta: (a) tema com `@theme` (cores com nome, ex. `primary`; hoje 964 usos diretos da paleta, 89 combinações) e (b) trocar
@@ -898,7 +965,9 @@ caracteres sem espaços e sem sequências simples.
 - Efeito de **estorno/chargeback** no acesso (hoje só o razão é atualizado).
 - Prazo de carência definitivo (hoje 5 dias, provisório) e frequência do cron (depende do plano da Vercel).
 - Migrar para o **Asaas de produção** e emitir **NFS-e**.
-- Adotar executor de testes (Vitest?) e versionar os scripts de teste em `scripts/`.
+- **Testes automatizados (próxima etapa própria, pedida pelo usuário em 03/12/2026):** Vitest + @testing-library/react +
+  jsdom como devDependencies e `npm test` no Build Gate; migrar para o projeto os testes que hoje ficam em `%TEMP%`
+  (regras puras, renderização, interação de componentes como o `confirm-dialog`, ponta a ponta das rotas).
 - Criar um **banco de desenvolvimento** separado antes de entrar em produção real.
 - Revogar o `SUPABASE_ACCESS_TOKEN` de escrita quando as migrations terminarem.
 - Eventual conta Asaas própria do GenteSync (hoje compartilhada com o produto do Italo).
@@ -907,6 +976,9 @@ caracteres sem espaços e sem sequências simples.
 
 ## 16. Próximos passos (em ordem)
 
+0. **Testes do agente com o RM** na empresa 1: auditar o lote do SEBRAE e conferir as prévias antes de enviar (o usuário
+   ainda não quer enviar nada); excluir o lote da EngineNow antes de qualquer envio. Etapa de **testes automatizados**
+   (Vitest + Testing Library + jsdom, seção 15).
 1. **Fase 7 Etapa B** (seção 10): downgrade com atrito, cancelamento em etapas com ofertas de retenção (área "Ofertas para
    cancelamento" no admin), pausa da assinatura (prazo máximo nos parâmetros), aviso ao admin por e-mail e no painel.
    Depende de definir o e-mail (Resend; domínio próprio?).
@@ -916,7 +988,7 @@ caracteres sem espaços e sem sequências simples.
    validar telefone no cadastro; termos de uso, privacidade, DPA e expurgo LGPD (Sprint 2).
 4. **Conferências futuras:** perto de 01/02/2027, ver se o Asaas gerou sozinho a cobrança de fevereiro da empresa 1
    (`sub_7pwo962hmwy9fyyj`, R$ 399); PDF do boleto no sandbox (conferir com tempo limite antes de exibir o link).
-5. **Dívida técnica:** `xlsx` 0.18.5 com CVE; `audit_logs` sem onboarding/billing; colunas
+5. **Dívida técnica:** `audit_logs` sem onboarding/billing; colunas
    legadas; usuário sem empresa recebe 500 (deveria ser 403); `select_own_organization` sem prazo do suporte; executor de
    testes (Vitest) e scripts de teste versionados; revogar o `SUPABASE_ACCESS_TOKEN` de escrita.
 6. **Italo:** remover no Asaas o webhook duplicado "GenteSync Pagamentos" (`/api/webhook/payments/asaas`, 404).
@@ -930,6 +1002,8 @@ caracteres sem espaços e sem sequências simples.
   RLS/políticas, do item `agent_runs` e da sincronização).
 - Quer **automação** em vez de verificações manuais; pensa em **escala** (muitos clientes).
 - Quer **tag de retorno** antes de mudanças grandes e **commit único** por etapa; **autoriza o push** explicitamente.
+- **Não fazer commit a cada correção** (03/12/2026): juntar várias funcionalidades/correções e só fazer commit (e o Build
+  Gate) quando ele pedir ou quando um bloco de trabalho fechar.
 - Prefere que a IA **execute** o que for possível (cadastrar webhook por API, aplicar migrations aprovadas, criar
   empresa de teste) e só traga ao usuário o que depende de acesso dele (variáveis da Vercel, senhas, painéis).
 - Dados de teste: telefones `8599` + 7 dígitos aleatórios; nunca repetir dígitos (o Asaas rejeitou `11999999999`).
@@ -956,6 +1030,46 @@ Documentação do legado: `C:\git_gentesync\gentesync\CONTEXTO_PROJETO.md` (WAR 
 ---
 
 ## 19. Changelog do contexto
+
+- **2026-12-03 (diálogo de confirmação e commit do bloco)** - `components/confirm-dialog.tsx` (`ConfirmDialogProvider` no layout
+  raiz, `useConfirm`): botões Sim/Não centralizados, tons danger/warning/info, foco no "Não" em ação destrutiva, Esc e clique
+  fora = Não; substituiu os 12 `window.confirm` (agente, Equipe, painel). 11 verificações de interação com jsdom. Bloco
+  "processamento do agente Unimed" enviado à `main`.
+
+- **2026-12-03 (lotes)** - Cada importação é um lote ("Contrato 51994042060 · Lote 3 · Novembro/26"). Decisões: competência =
+  mês da fatura, informada no upload com sugestão pelo nome do arquivo (`modules/unimed/batch.ts`); folha (Ano/Mês Comp.)
+  preenchida com o mesmo mês; mesmo contrato + mesma competência bloqueado, salvo confirmação de **planilha complementar**
+  (`metadata.complemento`); numeração sequencial por empresa. Todas as rotas do agente (`staging?lote=`, `audit-chunk`,
+  `sync-*`, `revert-envelope`, exclusão) recebem `loteId` (uuid); a guarda não cria mais execução inexistente (404
+  `AgentRunNotFoundError`); vidas e readmissão por lote; Dashboard/Histórico mostram "Lote N · Mês/AA" e o contrato. Upload
+  aceita .csv. Migration 014. 18 verificações ponta a ponta + 4 unitárias. Sem commit.
+
+- **2026-12-03 (tabelas do agente)** - Tabela Analítica e Sintéticas (Histórico/Envelope) com filtros e paginação
+  (25/50/100 por página, padrão 50): Analítica busca nome, chapa, CPF e motivo do erro, filtra status (inclui "todos os
+  erros") e situação no RM; Sintéticas buscam chapa/coligada e filtram evento. Totais (quantidade e valor) do resultado
+  filtrado. Regras puras em `modules/unimed/table-filters.ts`; rodapé reutilizável `components/table-pagination.tsx`;
+  componentes `AnalyticTable` e `PreviewTable`. O envio ao RM continua enviando a prévia inteira. Kanban sem mudança.
+  Sem commit.
+
+- **2026-12-03 (eventos da folha)** - A tela do agente tinha 2 campos editáveis (7000/9099 fixos no código) que sobrepunham
+  os 4 eventos da Conexão RM na auditoria, no histórico e até no envelope. Agora os eventos vêm só de /settings/rm
+  ("3. Eventos da Folha"): a tela mostra os 4 só para leitura (`modules/unimed/folha-events.ts`), as rotas ignoram
+  eventos vindos do navegador e recusam (422) a etapa se faltar evento cadastrado; a prévia do envelope usa o evento de
+  envelope (antes mostrava o de saúde). Sem commit.
+
+- **2026-12-03 (faturas grandes e CPF)** - Importação real do CSV de homologação do SEBRAE (3.413 linhas) revelou: (1) a
+  tela lia só 1.000 linhas (limite do PostgREST) e os cards mostravam 1.000; (2) **o envio de histórico/envelope ao RM
+  consolidava por pessoa só as primeiras 1.000 linhas** (valor parcial + segundo lançamento para a mesma pessoa) e a
+  reversão do envelope parava antes do fim; (3) o seletor de faturas lia só as 500 linhas mais recentes; (4) 1.099 linhas
+  rejeitadas eram CPFs sem zero à esquerda (coluna numérica no arquivo), todos válidos ao completar. Corrigido:
+  `lib/unimed-staging.ts` (`fetchAllStagingRows`, paginado) nas rotas `staging`, `sync-history-chunk`,
+  `sync-envelope-chunk` e `revert-envelope`; seletor pelas execuções (`agent_runs`); card "Total na Planilha" com linhas
+  lidas/rejeitadas (de `agent_runs.metadata`); `normalizeCpf` no parser. O CSV agora entra inteiro (3.413 válidas,
+  R$ 16.482,99). Biblioteca `xlsx` 0.20.3 em `vendor/`. Tudo sem commit (o usuário pediu para juntar).
+
+- **2026-12-03 (empresas sem plano)** - Painel define o plano inicial de assinatura `manual` (antes dava erro); troca
+  em assinatura fora do Asaas nunca cobra diferença; `/billing` de assinatura manual sem troca/cancelamento, com aviso.
+  Conexão RM copiada só para a empresa de teste 1; processamentos dela zerados para testes do zero.
 
 - **2026-12-02 (lint e editor)** - Corrigidos os 2 erros antigos do ESLint; `.vscode/` com Tailwind e ESLint; análise do
   pedido do Italo sobre Tailwind registrada (seção 15).

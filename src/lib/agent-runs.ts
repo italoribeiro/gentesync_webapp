@@ -40,49 +40,98 @@ import { deriveRunStatus, type StagingStatusCounts } from "@/modules/unimed/run-
 const STAGING_STATUSES = [1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
 
 /**
- * Dados da execução gravados no upload.
+ * Dados do lote gravados no upload.
  */
-export interface UploadRunInput {
+export interface UploadBatchInput {
   agentSlug: string;
-  referenceKey: string;
+  contractNumber: string;
+  /** 1º dia do mês da fatura (`AAAA-MM-01`). */
+  competence: string;
   totalRows: number;
   totalAmount: number;
   metadata: Record<string, unknown>;
 }
 
-/**
- * Cria a execução (ou atualiza, se já existir) com totais e metadados do upload.
- * O `id` da execução é preservado em caso de conflito.
- */
-export async function registerUploadRun(
-  ctx: ActiveOrgContext,
-  input: UploadRunInput
-): Promise<void> {
-  const { error } = await createAdminClient().from("agent_runs").upsert(
-    {
-      organization_id: ctx.organizationId,
-      agent_slug: input.agentSlug,
-      reference_key: input.referenceKey,
-      status: "uploaded",
-      total_rows: input.totalRows,
-      total_amount: input.totalAmount,
-      metadata: { ...input.metadata, statusCounts: { 1: input.totalRows } },
-      created_by: ctx.user.id,
-      updated_at: new Date().toISOString(),
-    },
-    { onConflict: "organization_id,agent_slug,reference_key" }
-  );
-
-  if (error) throw error;
+export interface CreatedBatch {
+  /** Id do lote (= `agent_runs.id` = `reference_key` = `unimed_staging.batch_id`). */
+  id: string;
+  batchNumber: number;
 }
 
 /**
- * Conta as linhas da staging da fatura por `status_integracao`.
+ * Cria o lote da importação com o próximo número da empresa (Lote 1, 2, 3...). O número vem de
+ * `next_batch_number` (contador atômico no banco): nunca se repete, nem depois de excluir um lote.
+ */
+export async function createUploadBatch(ctx: ActiveOrgContext, input: UploadBatchInput): Promise<CreatedBatch> {
+  const admin = createAdminClient();
+  const { data: next, error: nextError } = await admin.rpc("next_batch_number", {
+    p_org_id: ctx.organizationId,
+    p_agent_slug: input.agentSlug,
+  });
+  if (nextError) throw nextError;
+
+  const id = crypto.randomUUID();
+  const batchNumber = Number(next);
+  const { error } = await admin.from("agent_runs").insert({
+    id,
+    organization_id: ctx.organizationId,
+    agent_slug: input.agentSlug,
+    reference_key: id,
+    batch_number: batchNumber,
+    contract_number: input.contractNumber,
+    competence: input.competence,
+    status: "uploaded",
+    total_rows: input.totalRows,
+    total_amount: input.totalAmount,
+    metadata: { ...input.metadata, statusCounts: { 1: input.totalRows } },
+    created_by: ctx.user.id,
+  });
+  if (error) throw error;
+
+  return { id, batchNumber };
+}
+
+export interface ExistingBatch {
+  id: string;
+  batchNumber: number | null;
+  contractNumber: string | null;
+  competence: string | null;
+}
+
+/**
+ * Lotes da empresa com o mesmo contrato e a mesma competência (trava de duplicidade do upload).
+ */
+export async function findBatchesOfContractCompetence(
+  organizationId: string,
+  agentSlug: string,
+  contractNumber: string,
+  competence: string
+): Promise<ExistingBatch[]> {
+  const { data, error } = await createAdminClient()
+    .from("agent_runs")
+    .select("id, batch_number, contract_number, competence")
+    .eq("organization_id", organizationId)
+    .eq("agent_slug", agentSlug)
+    .eq("contract_number", contractNumber)
+    .eq("competence", competence)
+    .order("batch_number", { ascending: true });
+  if (error) throw error;
+
+  return (data ?? []).map((row) => ({
+    id: row.id as string,
+    batchNumber: (row.batch_number as number | null) ?? null,
+    contractNumber: (row.contract_number as string | null) ?? null,
+    competence: (row.competence as string | null) ?? null,
+  }));
+}
+
+/**
+ * Conta as linhas do lote no staging por `status_integracao`.
  */
 async function countStagingByStatus(
   client: SupabaseClient,
   organizationId: string,
-  numContrato: string
+  batchId: string
 ): Promise<StagingStatusCounts> {
   const results = await Promise.all(
     STAGING_STATUSES.map((status) =>
@@ -90,7 +139,7 @@ async function countStagingByStatus(
         .from("unimed_staging")
         .select("id", { count: "exact", head: true })
         .eq("organization_id", organizationId)
-        .eq("num_contrato", numContrato)
+        .eq("batch_id", batchId)
         .eq("status_integracao", status)
     )
   );

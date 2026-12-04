@@ -22,6 +22,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import {
   CheckCircle2,
   FileSpreadsheet,
@@ -30,19 +31,23 @@ import {
   Play,
   Send,
   Table2,
+  Lock,
   Wallet,
 } from "lucide-react";
 import { hasPermission } from "@/lib/rbac";
+import { competenceParts } from "@/modules/unimed/batch";
+import { useConfirm } from "@/components/confirm-dialog";
+import { missingFolhaEvents, missingFolhaEventsMessage, type FolhaEvents } from "@/modules/unimed/folha-events";
 import {
   buildSyntheticPreview,
   calculateUnimedKpis,
   ChunkProgressState,
-  deleteUnimedContract,
+  deleteUnimedBatch,
+  DuplicateBatchError,
+  type UnimedBatchOption,
   fetchUnimedStaging,
   FolhaContextParams,
   formatBrl,
-  getSituacaoRmLabel,
-  getStatusIntegracaoLabel,
   runChunkedAudit,
   runChunkedEnvelopeSync,
   runChunkedHistorySync,
@@ -53,6 +58,8 @@ import {
 import { UploadDropzone } from "./components/UploadDropzone";
 import { AuditProgress } from "./components/AuditProgress";
 import { PanicButton } from "./components/PanicButton";
+import { AnalyticTable } from "./components/AnalyticTable";
+import { PreviewTable } from "./components/PreviewTable";
 import { PlanLimitNotice } from "./components/PlanLimitNotice";
 import {
   outOfPlanMessage,
@@ -64,9 +71,20 @@ type ActiveTab = "analitica" | "kanban" | "preview-historico" | "preview-envelop
 
 export default function UnimedCopartAgentPage() {
   const [role, setRole] = useState("viewer");
-  const [contratos, setContratos] = useState<string[]>([]);
-  const [contratoAtivo, setContratoAtivo] = useState<string | null>(null);
+  const confirm = useConfirm();
+  const [lotes, setLotes] = useState<UnimedBatchOption[]>([]);
+  const [loteAtivo, setLoteAtivo] = useState<UnimedBatchOption | null>(null);
+  /** Id do lote aberto (cada importação é um lote; o contrato se repete todo mês). */
+  const loteId = loteAtivo?.id ?? null;
   const [registros, setRegistros] = useState<UnimedStagingRow[]>([]);
+  const [importacao, setImportacao] = useState<{ totalLinhasLidas: number; linhasRejeitadas: number } | null>(null);
+  /** Eventos da Folha da Conexão RM (só leitura; as rotas usam sempre estes). */
+  const [eventos, setEventos] = useState<FolhaEvents>({
+    saudeTitular: null,
+    saudeDependente: null,
+    envelopeTitular: null,
+    envelopeDependente: null,
+  });
   const [activeTab, setActiveTab] = useState<ActiveTab>("analitica");
   const [showUpload, setShowUpload] = useState(false);
 
@@ -76,7 +94,7 @@ export default function UnimedCopartAgentPage() {
   const [banner, setBanner] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   /** Resumo do limite de vidas da última importação (aviso de "Fora do plano"). */
   const [uploadPlan, setUploadPlan] = useState<{
-    numContrato: string;
+    loteId: string;
     plano: UploadPlanSummary | null;
   } | null>(null);
 
@@ -85,8 +103,6 @@ export default function UnimedCopartAgentPage() {
     mesComp: new Date().getMonth() + 1,
     nroPeriodo: 702,
     dtPagto: new Date().toISOString().slice(0, 10),
-    eventoTitular: "7000",
-    eventoDependente: "9099",
     reprocessarErros: false,
   });
 
@@ -95,14 +111,19 @@ export default function UnimedCopartAgentPage() {
   const canManageBilling = hasPermission(role, "billing:manage");
 
   /**
-   * Recarrega a lista de contratos e os registros analíticos da fatura selecionada.
+   * Recarrega a lista de lotes e as linhas do lote escolhido.
    */
   const applyStaging = useCallback((resp: Awaited<ReturnType<typeof fetchUnimedStaging>>) => {
     setRole(resp.role);
-    setContratos(resp.contratos);
-    setContratoAtivo(resp.contratoAtivo);
+    setLotes(resp.lotes);
+    setLoteAtivo(resp.loteAtivo);
+    // Competência da folha = mês do lote (decisão de 03/12/2026).
+    const parts = competenceParts(resp.loteAtivo?.competencia);
+    if (parts) setFolha((prev) => ({ ...prev, anoComp: parts.year, mesComp: parts.month }));
     setRegistros(resp.registros);
-    if (!resp.contratoAtivo) setShowUpload(true);
+    setImportacao(resp.importacao ?? null);
+    if (resp.eventos) setEventos(resp.eventos);
+    if (!resp.loteAtivo) setShowUpload(true);
   }, []);
 
   const showLoadError = useCallback((err: unknown) => {
@@ -112,10 +133,10 @@ export default function UnimedCopartAgentPage() {
     });
   }, []);
 
-  const loadData = useCallback(async (targetContrato?: string) => {
+  const loadData = useCallback(async (targetLote?: string) => {
     setLoading(true);
     try {
-      applyStaging(await fetchUnimedStaging(targetContrato));
+      applyStaging(await fetchUnimedStaging(targetLote));
     } catch (err) {
       showLoadError(err);
     } finally {
@@ -142,22 +163,25 @@ export default function UnimedCopartAgentPage() {
   }, [applyStaging, showLoadError]);
 
   const kpis = useMemo(() => calculateUnimedKpis(registros), [registros]);
+  const faltaSaude = missingFolhaEvents(eventos, "saude");
+  const faltaEnvelope = missingFolhaEvents(eventos, "envelope");
+  const faltaEventos = [...faltaSaude, ...faltaEnvelope];
   const previewHistorico = useMemo(
-    () => buildSyntheticPreview(registros, "history", folha),
-    [registros, folha]
+    () => buildSyntheticPreview(registros, "history", folha, eventos),
+    [registros, folha, eventos]
   );
   const previewEnvelope = useMemo(
-    () => buildSyntheticPreview(registros, "envelope", folha),
-    [registros, folha]
+    () => buildSyntheticPreview(registros, "envelope", folha, eventos),
+    [registros, folha, eventos]
   );
 
   const outOfPlanNotice = useMemo(
     () =>
       outOfPlanMessage(
         summarizeOutOfPlan(registros),
-        uploadPlan && uploadPlan.numContrato === contratoAtivo ? uploadPlan.plano : null
+        uploadPlan && uploadPlan.loteId === loteId ? uploadPlan.plano : null
       ),
-    [registros, uploadPlan, contratoAtivo]
+    [registros, uploadPlan, loteId]
   );
 
   const hasEnvelopeRecords = useMemo(
@@ -166,20 +190,36 @@ export default function UnimedCopartAgentPage() {
   );
 
   /**
-   * Processa o upload da planilha Excel e abre automaticamente o contrato importado.
+   * Importa a planilha como um lote novo da competência e abre o lote criado. Se já houver lote do
+   * contrato nesta competência, pergunta se é uma planilha complementar antes de reenviar.
    */
-  async function handleUpload(file: File) {
+  async function handleUpload(file: File, competencia: string) {
     setBusy(true);
     setBanner(null);
     try {
-      const resp = await uploadUnimedSpreadsheet(file);
-      setUploadPlan({ numContrato: resp.numContrato, plano: resp.plano ?? null });
+      let resp;
+      try {
+        resp = await uploadUnimedSpreadsheet(file, competencia);
+      } catch (err) {
+        if (!(err instanceof DuplicateBatchError)) throw err;
+        const confirmar = await confirm({
+          title: "Já existe lote deste contrato nesta competência",
+          message: `${err.message}\n\nÉ uma planilha complementar e deve virar um lote a mais nesta competência?`,
+          tone: "warning",
+        });
+        if (!confirmar) {
+          setBanner({ type: "err", text: err.message });
+          return;
+        }
+        resp = await uploadUnimedSpreadsheet(file, competencia, true);
+      }
+      setUploadPlan({ loteId: resp.lote.id, plano: resp.plano ?? null });
       setBanner({
         type: "ok",
-        text: `Fatura ${resp.numContrato} importada: ${resp.linhasInseridas} válidas e ${resp.linhasRejeitadas} rejeitadas no Data Quality.`,
+        text: `${resp.lote.label} importado: ${resp.linhasInseridas.toLocaleString("pt-BR")} válidas e ${resp.linhasRejeitadas.toLocaleString("pt-BR")} rejeitadas no Data Quality.`,
       });
       setShowUpload(false);
-      await loadData(resp.numContrato);
+      await loadData(resp.lote.id);
     } catch (err) {
       setBanner({
         type: "err",
@@ -194,13 +234,13 @@ export default function UnimedCopartAgentPage() {
    * Dispara a auditoria em lotes (chunks) contra a Consulta SQL do TOTVS RM.
    */
   async function handleAudit() {
-    if (!contratoAtivo) return;
+    if (!loteId) return;
     setBusy(true);
     setBanner(null);
     try {
-      await runChunkedAudit(contratoAtivo, folha, setProgress);
+      await runChunkedAudit(loteId, folha, setProgress);
       setBanner({ type: "ok", text: "Auditoria RM concluída com sucesso." });
-      await loadData(contratoAtivo);
+      await loadData(loteId);
     } catch (err) {
       setBanner({
         type: "err",
@@ -216,11 +256,11 @@ export default function UnimedCopartAgentPage() {
    * Efetiva o envio consolidado ao Histórico de Saúde RM respeitando o Disjuntor.
    */
   async function handleSyncHistory() {
-    if (!contratoAtivo) return;
+    if (!loteId) return;
     setBusy(true);
     setBanner(null);
     try {
-      const res = await runChunkedHistorySync(contratoAtivo, folha, setProgress);
+      const res = await runChunkedHistorySync(loteId, folha, setProgress);
       if (res.disjuntorAcionado) {
         setBanner({
           type: "err",
@@ -233,7 +273,7 @@ export default function UnimedCopartAgentPage() {
         });
       }
       setActiveTab("analitica");
-      await loadData(contratoAtivo);
+      await loadData(loteId);
     } catch (err) {
       setBanner({
         type: "err",
@@ -249,11 +289,11 @@ export default function UnimedCopartAgentPage() {
    * Efetiva o envio consolidado ao Envelope de Pagamento RM (Upsert Silencioso).
    */
   async function handleSyncEnvelope() {
-    if (!contratoAtivo) return;
+    if (!loteId) return;
     setBusy(true);
     setBanner(null);
     try {
-      const res = await runChunkedEnvelopeSync(contratoAtivo, folha, setProgress);
+      const res = await runChunkedEnvelopeSync(loteId, folha, setProgress);
       if (res.disjuntorAcionado) {
         setBanner({
           type: "err",
@@ -266,7 +306,7 @@ export default function UnimedCopartAgentPage() {
         });
       }
       setActiveTab("analitica");
-      await loadData(contratoAtivo);
+      await loadData(loteId);
     } catch (err) {
       setBanner({
         type: "err",
@@ -282,16 +322,16 @@ export default function UnimedCopartAgentPage() {
    * Aciona o Botão de Pânico revertendo recibos do Envelope RM.
    */
   async function handlePanicRevert() {
-    if (!contratoAtivo) return;
+    if (!loteId) return;
     setBusy(true);
     setBanner(null);
     try {
-      await runChunkedPanicRevert(contratoAtivo, setProgress);
+      await runChunkedPanicRevert(loteId, setProgress);
       setBanner({
         type: "ok",
         text: "Reversão transacional concluída. Registros retornaram ao Status 5.",
       });
-      await loadData(contratoAtivo);
+      await loadData(loteId);
     } catch (err) {
       setBanner({
         type: "err",
@@ -304,15 +344,15 @@ export default function UnimedCopartAgentPage() {
   }
 
   /**
-   * Exclui integralmente a carga do contrato ativo da Staging.
+   * Exclui o lote aberto inteiro do staging.
    */
   async function handleDeleteContract() {
-    if (!contratoAtivo) return;
+    if (!loteId) return;
     setBusy(true);
     setBanner(null);
     try {
-      await deleteUnimedContract(contratoAtivo);
-      setBanner({ type: "ok", text: `Fatura ${contratoAtivo} excluída.` });
+      await deleteUnimedBatch(loteId);
+      setBanner({ type: "ok", text: `${loteAtivo?.label ?? "Lote"} excluído.` });
       await loadData();
     } catch (err) {
       setBanner({
@@ -343,18 +383,18 @@ export default function UnimedCopartAgentPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {contratos.length > 0 && (
+          {lotes.length > 0 && (
             <select
-              value={contratoAtivo ?? ""}
+              value={loteId ?? ""}
               onChange={(e) => {
                 setShowUpload(false);
                 loadData(e.target.value);
               }}
               className="px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg font-medium"
             >
-              {contratos.map((c) => (
-                <option key={c} value={c}>
-                  Fatura / Contrato: {c}
+              {lotes.map((lote) => (
+                <option key={lote.id} value={lote.id}>
+                  {lote.label}
                 </option>
               ))}
             </select>
@@ -367,7 +407,7 @@ export default function UnimedCopartAgentPage() {
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold"
             >
               <FileSpreadsheet className="h-4 w-4" />
-              {showUpload ? "Fechar Upload" : "Nova Fatura (.xlsx)"}
+              {showUpload ? "Fechar Upload" : "Nova Fatura (novo lote)"}
             </button>
           )}
         </div>
@@ -399,11 +439,11 @@ export default function UnimedCopartAgentPage() {
         <UploadDropzone
           uploading={busy}
           disabled={busy}
-          onFileSelected={handleUpload}
+          onSubmit={handleUpload}
         />
       )}
 
-      {contratoAtivo && registros.length > 0 && (
+      {loteId && registros.length > 0 && (
         <>
           {/* Fileira 1: KPIs de Integração */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -412,6 +452,11 @@ export default function UnimedCopartAgentPage() {
               qtd={kpis.totalQtd}
               val={kpis.totalVal}
               tone="slate"
+              note={
+                importacao && importacao.linhasRejeitadas > 0
+                  ? `de ${importacao.totalLinhasLidas.toLocaleString("pt-BR")} linhas lidas · ${importacao.linhasRejeitadas.toLocaleString("pt-BR")} rejeitadas`
+                  : undefined
+              }
             />
             <KpiCard
               title="Válidos / Integrados"
@@ -505,33 +550,26 @@ export default function UnimedCopartAgentPage() {
                   className="w-full px-2.5 py-2 text-sm border border-slate-300 rounded-lg"
                 />
               </div>
-              <div>
-                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                  Evento Titular
-                </label>
-                <input
-                  type="text"
-                  value={folha.eventoTitular}
-                  onChange={(e) =>
-                    setFolha({ ...folha, eventoTitular: e.target.value })
-                  }
-                  className="w-full px-2.5 py-2 text-sm border border-slate-300 rounded-lg"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                  Evento Dependente
-                </label>
-                <input
-                  type="text"
-                  value={folha.eventoDependente}
-                  onChange={(e) =>
-                    setFolha({ ...folha, eventoDependente: e.target.value })
-                  }
-                  className="w-full px-2.5 py-2 text-sm border border-slate-300 rounded-lg"
-                />
-              </div>
+              <ReadOnlyEvents
+                label="Eventos Histórico Saúde"
+                titular={eventos.saudeTitular}
+                dependente={eventos.saudeDependente}
+              />
+              <ReadOnlyEvents
+                label="Eventos Envelope Folha"
+                titular={eventos.envelopeTitular}
+                dependente={eventos.envelopeDependente}
+              />
             </div>
+
+            {faltaEventos.length > 0 && (
+              <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                {missingFolhaEventsMessage(faltaEventos)}{" "}
+                <Link href="/settings/rm" className="font-semibold underline">
+                  Abrir Conexão RM
+                </Link>
+              </p>
+            )}
 
             <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-100">
               <div className="flex flex-wrap items-center gap-2">
@@ -539,7 +577,8 @@ export default function UnimedCopartAgentPage() {
                   <>
                     <button
                       type="button"
-                      disabled={busy}
+                      disabled={busy || faltaSaude.length > 0}
+                      title={faltaSaude.length > 0 ? missingFolhaEventsMessage(faltaSaude) : undefined}
                       onClick={handleAudit}
                       className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold"
                     >
@@ -585,6 +624,7 @@ export default function UnimedCopartAgentPage() {
                 visible={canPanic}
                 disabled={busy}
                 hasEnvelopeRecords={hasEnvelopeRecords}
+                batchLabel={loteAtivo?.label ?? null}
                 onRevertEnvelope={handlePanicRevert}
                 onDeleteContract={handleDeleteContract}
               />
@@ -629,51 +669,7 @@ export default function UnimedCopartAgentPage() {
 
             <div className="p-4 overflow-x-auto">
               {activeTab === "analitica" && (
-                <table className="w-full text-xs text-left">
-                  <thead className="bg-slate-50 text-slate-600 uppercase">
-                    <tr>
-                      <th className="p-2.5">Col.</th>
-                      <th className="p-2.5">Chapa</th>
-                      <th className="p-2.5">Situação RM</th>
-                      <th className="p-2.5">Dep.</th>
-                      <th className="p-2.5">Beneficiário</th>
-                      <th className="p-2.5">Evento</th>
-                      <th className="p-2.5 text-right">Valor</th>
-                      <th className="p-2.5">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {registros.map((r) => (
-                      <tr key={r.id} className="hover:bg-slate-50">
-                        <td className="p-2.5">{r.erp_cod_empresa || "-"}</td>
-                        <td className="p-2.5 font-semibold">
-                          {r.erp_matricula || r.funcional_titular || "-"}
-                        </td>
-                        <td className="p-2.5">{getSituacaoRmLabel(r.erp_situac_fun)}</td>
-                        <td className="p-2.5">{r.erp_nro_depend ?? "-"}</td>
-                        <td className="p-2.5">
-                          <div className="font-medium text-slate-900">
-                            {r.nome_usou || r.nome_titular}
-                          </div>
-                          {r.motivo_erro && (
-                            <div className="text-[11px] text-red-600 mt-0.5">
-                              {r.motivo_erro}
-                            </div>
-                          )}
-                        </td>
-                        <td className="p-2.5">{r.erp_evento || "-"}</td>
-                        <td className="p-2.5 text-right font-semibold">
-                          {formatBrl(r.coparticipacao_valor)}
-                        </td>
-                        <td className="p-2.5">
-                          <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-medium">
-                            {getStatusIntegracaoLabel(r.status_integracao)}
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <AnalyticTable key={loteId ?? "sem-lote"} rows={registros} />
               )}
 
               {activeTab === "kanban" && (
@@ -738,8 +734,8 @@ export default function UnimedCopartAgentPage() {
                         disabled={
                           busy ||
                           (activeTab === "preview-historico"
-                            ? previewHistorico.length === 0
-                            : previewEnvelope.length === 0)
+                            ? previewHistorico.length === 0 || faltaSaude.length > 0
+                            : previewEnvelope.length === 0 || faltaEnvelope.length > 0)
                         }
                         onClick={
                           activeTab === "preview-historico"
@@ -756,39 +752,11 @@ export default function UnimedCopartAgentPage() {
                     )}
                   </div>
 
-                  <table className="w-full text-xs text-left">
-                    <thead className="bg-slate-50 text-slate-600 uppercase">
-                      <tr>
-                        <th className="p-2.5">Coligada</th>
-                        <th className="p-2.5">Chapa</th>
-                        {activeTab === "preview-historico" && (
-                          <th className="p-2.5">Dependente</th>
-                        )}
-                        <th className="p-2.5">Evento RM</th>
-                        <th className="p-2.5 text-center">Linhas Agrupadas</th>
-                        <th className="p-2.5 text-right">Valor Consolidado</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {(activeTab === "preview-historico"
-                        ? previewHistorico
-                        : previewEnvelope
-                      ).map((row) => (
-                        <tr key={row.chave}>
-                          <td className="p-2.5 font-semibold">{row.coligada}</td>
-                          <td className="p-2.5 font-semibold">{row.chapa}</td>
-                          {activeTab === "preview-historico" && (
-                            <td className="p-2.5">{row.dependente}</td>
-                          )}
-                          <td className="p-2.5">{row.evento}</td>
-                          <td className="p-2.5 text-center">{row.qtdLinhas}</td>
-                          <td className="p-2.5 text-right font-bold text-emerald-700">
-                            {formatBrl(row.valorTotal)}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                  <PreviewTable
+                    key={`${loteId ?? "sem-lote"}-${activeTab}`}
+                    rows={activeTab === "preview-historico" ? previewHistorico : previewEnvelope}
+                    showDependente={activeTab === "preview-historico"}
+                  />
                 </div>
               )}
             </div>
@@ -802,16 +770,49 @@ export default function UnimedCopartAgentPage() {
 /**
  * Card de KPI principal (Fileira 1).
  */
+/**
+ * Eventos da Folha (Conexão RM), só leitura.
+ */
+function ReadOnlyEvents({
+  label,
+  titular,
+  dependente,
+}: {
+  label: string;
+  titular: string | null;
+  dependente: string | null;
+}) {
+  const value = (code: string | null) =>
+    code ? <span className="font-semibold text-slate-800">{code}</span> : <span className="text-amber-700">não cadastrado</span>;
+  return (
+    <div>
+      <label className="block text-[11px] font-semibold text-slate-600 mb-1">{label}</label>
+      <div
+        className="w-full px-2.5 py-2 text-sm border border-slate-200 bg-slate-50 rounded-lg flex items-center gap-2 cursor-not-allowed"
+        title="Definidos em Conexão RM > Eventos da Folha"
+      >
+        <Lock className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+        <span className="text-slate-500">Tit.</span> {value(titular)}
+        <span className="text-slate-300">|</span>
+        <span className="text-slate-500">Dep.</span> {value(dependente)}
+      </div>
+    </div>
+  );
+}
+
 function KpiCard({
   title,
   qtd,
   val,
   tone,
+  note,
 }: {
   title: string;
   qtd: number;
   val: number;
   tone: "slate" | "emerald" | "amber" | "red";
+  /** Observação abaixo do valor (ex.: linhas rejeitadas na importação). */
+  note?: string;
 }) {
   const colors = {
     slate: "text-slate-900",
@@ -823,8 +824,9 @@ function KpiCard({
   return (
     <div className="bg-white rounded-xl border border-slate-200 p-4">
       <div className="text-xs font-semibold text-slate-500">{title}</div>
-      <div className={`text-2xl font-bold mt-1 ${colors}`}>{qtd}</div>
+      <div className={`text-2xl font-bold mt-1 ${colors}`}>{qtd.toLocaleString("pt-BR")}</div>
       <div className="text-xs font-medium text-slate-600 mt-1">{formatBrl(val)}</div>
+      {note && <div className="text-[11px] text-slate-500 mt-1">{note}</div>}
     </div>
   );
 }

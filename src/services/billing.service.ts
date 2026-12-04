@@ -229,7 +229,8 @@ export async function previewCouponCode(planCode: string, code: string): Promise
 export interface PlanChangePreview {
   kind: "upgrade" | "downgrade" | "lateral";
   mode: "immediate_prorated" | "immediate_free" | "next_cycle";
-  fromPlan: { code: string; name: string };
+  /** Nulo na definição do plano inicial (só pelo painel). */
+  fromPlan: { code: string; name: string } | null;
   toPlan: { code: string; name: string; priceCents: number };
   prorationCents: number;
   remainingDays: number;

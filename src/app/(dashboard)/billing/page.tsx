@@ -7,7 +7,7 @@
  * PRODUTO: GenteSync Enterprise SaaS
  * AUTOR:   GenteSync Engineering
  * DATA:    28/11/2026
- * VERSÃO:  5.1.0
+ * VERSÃO:  5.2.0
  * =========================================================================================
  * REGRA DE NEGÓCIO:
  * Orquestra a tela de cobrança do módulo Coparticipação: carrega o resumo, dispara o checkout
@@ -29,6 +29,7 @@
  * - [01/12/2026] v5.0.0: Troca de plano (`PlanChangeConfirm`), downgrade agendado, diferença em aberto,
  *   cancelamento (`CancelSubscriptionCard`) e reativação.
  * - [02/12/2026] v5.1.0: Card "Seu plano" (`CurrentPlanCard`): vidas do ciclo, "Alterar plano" e atalho de upgrade.
+ * - [03/12/2026] v5.2.0: Assinatura manual (ativada pela equipe): sem troca nem cancelamento pelo site; aviso no lugar.
  * =========================================================================================
  */
 
@@ -226,7 +227,10 @@ export default function BillingPage() {
     watchPayment &&
     (awaitingPayment || summary.subscription?.status === "past_due" || Boolean(summary.openProration));
   // Assinatura em vigor (ou cortesia): o botão do seletor troca o plano.
+  // Ativação manual (sem cobrança no Asaas): o plano é definido pela equipe GenteSync no painel.
+  const isManual = summary.subscription?.provider === "manual";
   const canChangePlan =
+    !isManual &&
     summary.canManageBilling &&
     isActive &&
     !summary.cancellation &&
@@ -271,6 +275,11 @@ export default function BillingPage() {
 
       {error && <AlertBanner variant="error">{error}</AlertBanner>}
       {notice && <AlertBanner variant="success">{notice}</AlertBanner>}
+      {isManual && isActive && (
+        <AlertBanner variant="info" title="Assinatura ativada pela equipe GenteSync">
+          O plano desta empresa é definido pela equipe GenteSync, sem cobrança pelo site. Para mudar de plano, fale com o suporte.
+        </AlertBanner>
+      )}
       {summary.courtesyUntil && (
         <AlertBanner variant="info" title="Cortesia">
           {courtesyNotice(summary.courtesyUntil)}
@@ -419,6 +428,7 @@ export default function BillingPage() {
 
       {summary.canManageBilling &&
         !summary.cancellation &&
+        !isManual &&
         (summary.subscription?.status === "active" || summary.subscription?.status === "past_due") && (
           <CancelSubscriptionCard
             accessUntilLabel={brDate(summary.subscription?.currentPeriodEnd)}

@@ -50,9 +50,7 @@ export function BatchesTable({ batches }: BatchesTableProps) {
               <tr key={batch.batchId} className="hover:bg-slate-50/70">
                 <td className="px-5 py-4">
                   <div className="font-semibold text-slate-900">{batch.competence}</div>
-                  <div className="text-xs text-slate-400 font-mono truncate max-w-50">
-                    {batch.batchId}
-                  </div>
+                  <div className="text-xs text-slate-500">{batch.contract}</div>
                 </td>
                 <td className="px-5 py-4 text-xs text-slate-600">
                   {new Date(batch.createdAt).toLocaleString("pt-BR")}

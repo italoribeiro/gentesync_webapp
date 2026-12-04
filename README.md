@@ -71,6 +71,7 @@ src/
 │   └── robots.ts, sitemap.ts, manifest.ts
 ├── components/                     # Widgets compartilhados (view-card, alert-banner, data-table, kpi-card...)
 │   └── plans/                      # plan-card, plan-grid, plans-showcase (vitrine reutilizável)
+│                                   # confirm-dialog (useConfirm: perguntas Sim/Não), table-pagination
 ├── lib/                            # Servidor (I/O)
 │   ├── supabase/                   # Clientes browser, SSR e service role; empresa ativa (membership)
 │   ├── billing/                    # Checkout, cobranças, webhook, reconciliação, preços, troca de plano
@@ -87,7 +88,7 @@ src/
 │   └── auth, dashboard, navigation, onboarding, team
 └── services/                       # Clientes HTTP tipados consumidos pela UI
 
-supabase/migrations/                # 001..013, aplicadas em ordem (ver seção 5)
+supabase/migrations/                # 001..014, aplicadas em ordem (ver seção 5)
 scripts/                            # apply-migration, grant-platform-admin, register-asaas-webhook
 ```
 
@@ -118,12 +119,12 @@ As migrations ficam em `supabase/migrations/` e são aplicadas **em ordem** pela
 
 ```bash
 # Ensaio (executa e desfaz tudo no fim):
-node scripts/apply-migration.mjs --file supabase/migrations/013_staging_server_only_writes.sql
+node scripts/apply-migration.mjs --file supabase/migrations/014_unimed_batches.sql
 # Aplicação real:
-node scripts/apply-migration.mjs --file supabase/migrations/013_staging_server_only_writes.sql --apply
+node scripts/apply-migration.mjs --file supabase/migrations/014_unimed_batches.sql --apply
 ```
 
-**Banco novo:** crie um projeto no Supabase e aplique de `001` a `013`, nessa ordem. O resultado reproduz a estrutura da produção (conferido objeto a objeto em 02/12/2026). Cada migration nova deve ser somente de acréscimos, passar pelo ensaio antes e ser registrada no `CONTEXTO_PROJETO.md` (seção 6).
+**Banco novo:** crie um projeto no Supabase e aplique de `001` a `014`, nessa ordem. O resultado reproduz a estrutura da produção (conferido objeto a objeto em 02/12/2026). Cada migration nova deve ser somente de acréscimos, passar pelo ensaio antes e ser registrada no `CONTEXTO_PROJETO.md` (seção 6).
 
 Administradores do painel: `node scripts/grant-platform-admin.mjs --email <e-mail> --label "<nome>"` (ensaio por padrão; `--apply` para gravar).
 

@@ -22,7 +22,13 @@ import { getActiveOrgContext } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { guardAgentOperation, guardErrorResponse } from "@/lib/subscription-guard";
 import { MODULE_SLUGS, UNIMED_AGENT_SLUG } from "@/modules/billing/module-access";
-import { refreshAgentRunStatus, registerUploadRun } from "@/lib/agent-runs";
+import {
+  createUploadBatch,
+  deleteAgentRun,
+  findBatchesOfContractCompetence,
+  refreshAgentRunStatus,
+} from "@/lib/agent-runs";
+import { batchLabel, competenceToDate, isCompetenceInput } from "@/modules/unimed/batch";
 import {
   planUploadAllocation,
   recordAdmittedLives,
@@ -52,6 +58,10 @@ export async function POST(request: NextRequest) {
 
     const formData = await request.formData();
     const file = formData.get("file") as File | null;
+    // Competência = mês da fatura (AAAA-MM), informada na tela (com sugestão pelo nome do arquivo).
+    const competenciaInput = String(formData.get("competencia") ?? "").trim();
+    // Planilha complementar: o usuário confirmou importar outro lote do mesmo contrato e competência.
+    const confirmarComplemento = String(formData.get("confirmarComplemento") ?? "") === "true";
 
     if (!file) {
       return NextResponse.json(
@@ -80,20 +90,30 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 1. Trava de duplicidade por organização e número de contrato
-    const { count: existingCount, error: checkError } = await stagingDb
-      .from("unimed_staging")
-      .select("id", { count: "exact", head: true })
-      .eq("organization_id", organizationId)
-      .eq("num_contrato", report.numContratoDetectado);
+    if (!isCompetenceInput(competenciaInput)) {
+      return NextResponse.json(
+        { status: "ERRO", mensagem: "Informe a competência da fatura (mês e ano)." },
+        { status: 422 }
+      );
+    }
+    const competence = competenceToDate(competenciaInput);
 
-    if (checkError) throw checkError;
-
-    if (existingCount && existingCount > 0) {
+    // 1. Trava de duplicidade: mesmo contrato na mesma competência (o contrato se repete todo mês).
+    //    Planilha complementar passa com a confirmação explícita do usuário.
+    const existing = await findBatchesOfContractCompetence(
+      organizationId,
+      UNIMED_AGENT_SLUG,
+      report.numContratoDetectado,
+      competence
+    );
+    if (existing.length > 0 && !confirmarComplemento) {
+      const labels = existing.map((batch) => batchLabel(batch));
       return NextResponse.json(
         {
           status: "DUPLICADO",
-          mensagem: `A fatura/contrato '${report.numContratoDetectado}' já foi importada anteriormente (${existingCount} registros).`,
+          mensagem: `Já existe lote deste contrato nesta competência: ${labels.join("; ")}. Para reimportar, exclua o lote anterior (e reverta o que já foi enviado ao RM). Se for uma planilha complementar, confirme a importação.`,
+          lotesExistentes: labels,
+          podeConfirmarComplemento: true,
         },
         { status: 409 }
       );
@@ -108,11 +128,28 @@ export async function POST(request: NextRequest) {
     const outOfPlan = new Set(planned?.allocation.outOfPlanIndexes ?? []);
     const limitText = planned?.policy.limit ?? null;
 
-    // 3. Inserção em lotes no Supabase (1 = Pendente de Auditoria; 9 = Fora do plano)
+    // 3. Lote da importação (número sequencial da empresa) e linhas ligadas a ele
+    //    (1 = Pendente de Auditoria; 9 = Fora do plano).
+    const batch = await createUploadBatch(ctx, {
+      agentSlug: UNIMED_AGENT_SLUG,
+      contractNumber: numContrato,
+      competence,
+      totalRows: report.linhasValidas,
+      totalAmount: report.valorTotalValido,
+      metadata: {
+        arquivo: file.name,
+        tamanhoBytes: file.size,
+        totalLinhasLidas: report.totalLinhasLidas,
+        linhasRejeitadas: report.linhasRejeitadas,
+        complemento: existing.length > 0,
+      },
+    });
     const rowsToInsert = report.registros.map((row, index) => ({
       organization_id: organizationId,
       uploaded_by: user.id,
       ...row,
+      batch_id: batch.id,
+      competence: competenciaInput,
       status_integracao: outOfPlan.has(index) ? STATUS_OUT_OF_PLAN : 1,
       motivo_erro: outOfPlan.has(index)
         ? `Fora do plano: limite de ${limitText} vidas do ciclo atingido.`
@@ -134,34 +171,23 @@ export async function POST(request: NextRequest) {
           organizationId,
           moduleSlug,
           planned.policy.cycleKey,
-          numContrato,
+          batch.id,
           admittedLives
         );
       }
     } catch (error) {
-      // Desfaz a carga parcial para não deixar linhas sem contagem de vidas (e vice-versa).
+      // Desfaz o lote parcial para não deixar linhas sem contagem de vidas (e vice-versa).
       await stagingDb
         .from("unimed_staging")
         .delete()
         .eq("organization_id", organizationId)
-        .eq("num_contrato", numContrato);
-      await releaseLivesOfReference(organizationId, moduleSlug, numContrato).catch(() => undefined);
+        .eq("batch_id", batch.id);
+      await releaseLivesOfReference(organizationId, moduleSlug, batch.id).catch(() => undefined);
+      await deleteAgentRun(ctx, UNIMED_AGENT_SLUG, batch.id).catch(() => undefined);
       throw error;
     }
 
-    await registerUploadRun(ctx, {
-      agentSlug: UNIMED_AGENT_SLUG,
-      referenceKey: numContrato,
-      totalRows: report.linhasValidas,
-      totalAmount: report.valorTotalValido,
-      metadata: {
-        arquivo: file.name,
-        tamanhoBytes: file.size,
-        totalLinhasLidas: report.totalLinhasLidas,
-        linhasRejeitadas: report.linhasRejeitadas,
-      },
-    });
-    await refreshAgentRunStatus(ctx, UNIMED_AGENT_SLUG, numContrato);
+    await refreshAgentRunStatus(ctx, UNIMED_AGENT_SLUG, batch.id);
 
     const plano = planned
       ? {
@@ -178,6 +204,11 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       status: "SUCESSO",
       numContrato: report.numContratoDetectado,
+      lote: {
+        id: batch.id,
+        numero: batch.batchNumber,
+        label: batchLabel({ contractNumber: numContrato, batchNumber: batch.batchNumber, competence }),
+      },
       totalLinhasLidas: report.totalLinhasLidas,
       linhasInseridas: report.linhasValidas,
       linhasRejeitadas: report.linhasRejeitadas,

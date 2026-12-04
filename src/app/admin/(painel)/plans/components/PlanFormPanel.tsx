@@ -24,6 +24,7 @@
  * =========================================================================================
  */
 
+import { useConfirm } from "@/components/confirm-dialog";
 import { useState } from "react";
 import { SidePanel } from "@/components/side-panel";
 import { featuresFromText } from "@/modules/admin/plan-rules";
@@ -64,6 +65,7 @@ function Toggle({ label, help, checked, onChange }: { label: string; help: strin
 }
 
 export function PlanFormPanel({ plan, ranges, saving, onClose, onSubmit }: PlanFormPanelProps) {
+  const confirm = useConfirm();
   const [name, setName] = useState(plan?.name ?? "");
   const [price, setPrice] = useState(plan ? centsToInput(plan.priceCents) : "");
   const [lives, setLives] = useState(plan?.maxLives === null || plan?.maxLives === undefined ? "" : String(plan.maxLives));
@@ -77,7 +79,7 @@ export function PlanFormPanel({ plan, ranges, saving, onClose, onSubmit }: PlanF
   const [reason, setReason] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
 
-  function handleSubmit() {
+  async function handleSubmit() {
     setProblem(null);
     const cents = inputToCents(price);
     if (name.trim().length < 3) return setProblem("Dê um nome ao plano (mínimo 3 letras).");
@@ -113,11 +115,13 @@ export function PlanFormPanel({ plan, ranges, saving, onClose, onSubmit }: PlanF
       if (Object.keys(changed).length === 0) return setProblem("Nada foi alterado.");
 
       if (changed.priceCents !== undefined && plan.liveSubscriptions > 0) {
-        const ok = window.confirm(
-          `Mudar o preço de ${formatCurrencyFromCents(plan.priceCents)} para ${formatCurrencyFromCents(cents)}?\n\n` +
+        const ok = await confirm({
+          title: `Mudar o preço de ${formatCurrencyFromCents(plan.priceCents)} para ${formatCurrencyFromCents(cents)}?`,
+          message:
             `Vale para as novas assinaturas e para as ${plan.liveSubscriptions} atual(is) a partir do próximo ciclo. ` +
-            "Desconto em % acompanha o novo preço; desconto em R$ continua o mesmo valor."
-        );
+            "Desconto em % acompanha o novo preço; desconto em R$ continua o mesmo valor.",
+          tone: "warning",
+        });
         if (!ok) return;
       }
     }
