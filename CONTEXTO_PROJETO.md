@@ -108,7 +108,8 @@ TypeScript (seção 18).
 | Preços reais, tela de administrador de billing, estorno/chargeback, Asaas produção, NFS-e, Pix Automático | ❌ Backlog |
 
 ### Onde o trabalho parou
-**03/12/2026, tudo enviado à `main` e em produção (commit do bloco "processamento do agente Unimed"):**
+**03/12/2026, tudo enviado à `main` e em produção (commits do bloco "processamento do agente Unimed" e do painel de
+conciliação + auditoria por pessoa):**
 - **Lotes** (pedido do Italo): cada importação é um lote "Contrato X · Lote N · Mês/AA"; competência = mês da fatura,
   informada no upload com sugestão pelo nome do arquivo; folha preenchida com o mesmo mês; mesmo contrato + mesma competência
   bloqueado, salvo **planilha complementar** confirmada; numeração sequencial por empresa que nunca se repete
@@ -120,6 +121,11 @@ TypeScript (seção 18).
   para 3.413 linhas válidas.
 - **Tabelas** Analítica e Sintéticas com filtros e paginação (`AnalyticTable`, `PreviewTable`, `table-pagination`).
 - **Diálogo de confirmação** do sistema (`components/confirm-dialog.tsx`, `useConfirm`): substituiu os 12 `window.confirm`.
+- **Painel de conciliação** do lote (Base, Agrupado Histórico, Agrupado Envelope e situação com a diferença explicada),
+  entre os botões e as tabelas; recém-importado mostra só a orientação "Rode 1. Auditar no RM".
+- **Auditoria uma vez por pessoa:** 278 consultas ao RM em vez de 3.413 no CSV do SEBRAE (44 s, 10 rodadas); resultado
+  idêntico (seção 8). Auditoria de teste feita numa empresa temporária, já apagada; o lote do SEBRAE da empresa 1 continua
+  auditado pela tela pelo usuário (mesmo resultado).
 - **Empresas sem plano** (assinatura `manual`): o painel define o plano inicial sem cobrança.
 - **SheetJS/xlsx 0.20.3** em `vendor/` (corrige 2 CVEs); `.vscode/` com Tailwind v4 e ESLint; ESLint sem problemas.
 - **CSV do SEBRAE removido do GitHub** (histórico reescrito com force push); `artefatos/` ignorada pelo git; o arquivo fica
@@ -429,6 +435,19 @@ mais execução). O front orquestra os loops em `services/unimed-agent.service.t
 - Tabela Analítica (busca nome/chapa/CPF/motivo, status, situação RM) e Sintéticas (busca chapa/coligada, evento) com
   paginação 25/50/100 e totais do filtro (`modules/unimed/table-filters.ts`). O envio ao RM manda a prévia inteira.
 - Confirmações (Excluir Carga, Reverter Envelope, planilha complementar) no diálogo do sistema.
+- **Auditoria uma vez por pessoa** (03/12/2026): a consulta ao RM (`IR_ASU_003`) só recebe CHAPA + NOME, então
+  `audit-chunk` agrupa as linhas pendentes por pessoa (`modules/unimed/audit-groups.ts`) e consulta o RM uma vez por grupo
+  (`lib/async-pool.ts`, no máximo 6 simultâneas), aplicando a resposta a todas as linhas; grava uma atualização por pessoa
+  com erro conferido e recalcula o status do lote só no fim. Rodada = 30 pessoas. CSV do SEBRAE, em empresa temporária:
+  **278 consultas em vez de 3.413, 10 rodadas, 44 s** (antes ~228 rodadas, estimativa de 4 a 10 min); resultado: 2.118
+  válidas, 805 demitidos, 490 não localizados. Equivalência: amostra de 20 linhas igual à consulta linha a linha, e as 278
+  consultas devolvem 0 ou 1 resultado (nenhuma com mais de um, então não há "primeiro resultado" que varie).
+  Opção futura: uma sentença que devolva todos os beneficiários da coligada (1 consulta por lote; exige alterar o RM).
+- **Painel de conciliação** (pedido do Italo, entre os botões e as tabelas; `ReconciliationPanel`,
+  `modules/unimed/reconciliation.ts`): 1. Base do lote (todas as linhas); 2. Agrupado Histórico RM e 3. Agrupado Envelope
+  (linhas que seguem para a folha, status 2/5/6/7/8, consolidadas com `consolidateForPreview`, o mesmo cálculo das prévias e
+  do envio); 4. Situação: Aguardando auditoria, Conciliado, Diferença explicada (por não auditados, demitidos, não
+  localizados, fora do plano) ou Divergência (Histórico ≠ Envelope ou sobra sem explicação).
 
 ### `agent_runs` e status da execução (`modules/unimed/run-status.ts`)
 Derivado das contagens por `status_integracao`, nesta ordem:
@@ -781,11 +800,12 @@ caracteres sem espaços e sem sequências simples.
   vidas atual: `P:2027-01-02` (limpo: os testes da Fase 3 usaram contratos `TESTE-LIM-*`, já estornados). Para testar a carga
   grátis, use uma empresa nova ou o reset (`gs_seed_test_org.js reset`). **O login e a senha estão com o usuário** (não os registre aqui). Telefones de teste seguem o
   padrão brasileiro `8599` + 7 dígitos.
-- **Estado em 03/12/2026:** a empresa 1 tem o lote do CSV de homologação do SEBRAE ("Contrato 51994042060 · Lote 1 ·
-  competência não informada", 3.413 linhas, R$ 16.482,99, ainda não auditado) e a **conexão RM copiada da EngineNow** (mesmo
+- **Estado em 03/12/2026 (noite):** a empresa 1 tem o lote do CSV de homologação do SEBRAE ("Contrato 51994042060 · Lote 2 ·
+  Novembro/26", 3.413 linhas, R$ 16.482,99; o Lote 1 foi excluído pelo usuário), **auditado pela tela**: 2.118 válidas, 805
+  demitidos, 490 não localizados (mesmo resultado da auditoria de teste em empresa temporária). Nada enviado ao RM e a **conexão RM copiada da EngineNow** (mesmo
   RM em nuvem, coligada 7; eventos 7028/7029). Só a empresa 1 e a EngineNow têm conexão RM: as duas gravam no **mesmo RM**.
   A EngineNow também tem esse contrato importado (Lote 1, 2.314 linhas, da importação antes da correção do CPF). Próximo lote
-  da empresa 1 = Lote 2. Nada foi enviado ao RM.
+  da empresa 1 = Lote 3.
 - **Estado em 02/12/2026 (empresa 1):** plano **até 500 vidas (R$ 399)**, assinatura `sub_7pwo962hmwy9fyyj` ativa; a cobrança
   de janeiro `pay_0_n9ok5hv9vfxv5g` foi corrigida para R$ 399 e **recebida em dinheiro no sandbox**; período pago até
   01/02/2027 (ciclo de vidas `P:2027-02-02`, vazio). **Testes de 02/12/2026:** carga grátis na empresa 2 (deixada como nova e
@@ -1030,6 +1050,11 @@ Documentação do legado: `C:\git_gentesync\gentesync\CONTEXTO_PROJETO.md` (WAR 
 ---
 
 ## 19. Changelog do contexto
+
+- **2026-12-03 (auditoria mais rápida)** - Uma consulta ao RM por pessoa em vez de por linha (278 x 3.413 no SEBRAE; 44 s).
+  Sem commit.
+
+- **2026-12-03 (painel de conciliação)** - Painel com os 4 totais do lote por processo e a explicação da diferença. Sem commit.
 
 - **2026-12-03 (diálogo de confirmação e commit do bloco)** - `components/confirm-dialog.tsx` (`ConfirmDialogProvider` no layout
   raiz, `useConfirm`): botões Sim/Não centralizados, tons danger/warning/info, foco no "Não" em ação destrutiva, Esc e clique

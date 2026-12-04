@@ -60,6 +60,7 @@ import { AuditProgress } from "./components/AuditProgress";
 import { PanicButton } from "./components/PanicButton";
 import { AnalyticTable } from "./components/AnalyticTable";
 import { PreviewTable } from "./components/PreviewTable";
+import { ReconciliationPanel } from "./components/ReconciliationPanel";
 import { PlanLimitNotice } from "./components/PlanLimitNotice";
 import {
   outOfPlanMessage,
@@ -630,6 +631,9 @@ export default function UnimedCopartAgentPage() {
               />
             </div>
           </div>
+
+          {/* Conciliação do lote: total agrupado por processo */}
+          <ReconciliationPanel rows={registros} eventos={eventos} />
 
           {/* Tabs Multi-Visão */}
           <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">

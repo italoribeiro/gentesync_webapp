@@ -248,9 +248,22 @@ export function buildSyntheticPreview(
       : r.status_integracao === 5;
   });
 
+  return consolidateForPreview(elegiveis, mode, eventos);
+}
+
+/**
+ * Consolida linhas por pessoa como o envio ao RM: histórico por coligada + chapa + dependente +
+ * evento; envelope por coligada + chapa + evento (o envelope soma titular e dependentes na chapa).
+ * Usada pelas prévias e pelo painel de conciliação (mesmo cálculo do envio).
+ */
+export function consolidateForPreview(
+  rows: UnimedStagingRow[],
+  mode: "history" | "envelope",
+  eventos: FolhaEvents
+): SyntheticPreviewRow[] {
   const map = new Map<string, SyntheticPreviewRow & { cents: number }>();
 
-  for (const r of elegiveis) {
+  for (const r of rows) {
     const coligada = r.erp_cod_empresa?.trim() || "1";
     const chapa = r.erp_matricula?.trim() || "";
     const dependente = r.erp_nro_depend?.trim() || "0";
@@ -403,7 +416,8 @@ export async function runChunkedAudit(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         loteId,
-        chunkSize: 15,
+        // Pessoas por rodada (o RM é consultado uma vez por pessoa; cada uma tem várias linhas).
+        chunkSize: 30,
       }),
     });
     const data = await res.json();

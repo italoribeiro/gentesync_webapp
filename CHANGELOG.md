@@ -32,6 +32,7 @@ versionamento semântico: cada entrada é identificada por data e commit.
 - Assinatura reativada: a mensalidade já gerada do próximo ciclo não era reconhecida (chargesForNextCycle exigia um pagamento confirmado na mesma assinatura do Asaas), então upgrade, reajuste de preço, desconto "a partir do próximo ciclo" e campanha para clientes atuais não chegavam a ela. Agora vale o fim do período pago.
 
 ### Adicionado
+- Painel de conciliação do lote no agente Unimed: Base do lote, Agrupado Histórico RM, Agrupado Envelope (folha) e a situação (Aguardando auditoria, Conciliado, Diferença explicada ou Divergência), com a diferença explicada por linhas não auditadas, demitidos, não localizados no RM e fora do plano. Usa a mesma consolidação das prévias e do envio ao RM.
 - Diálogo de confirmação do sistema (components/confirm-dialog.tsx, useConfirm): substitui o confirm do navegador ("localhost diz") em todas as 12 perguntas (Excluir Carga, Reverter Envelope, planilha complementar, Equipe e painel admin), com botões Sim/Não centralizados, tons por gravidade, foco seguro no "Não" em ações destrutivas, Esc e clique fora como "Não".
 - Lotes de importação no agente Unimed: cada upload vira um lote ("Contrato X · Lote N · Novembro/26"), com número sequencial por empresa (nunca reaproveitado) e competência informada no upload (sugerida pelo nome do arquivo). Seleção, visualização, auditoria, envio ao RM, reversão e exclusão passam a ser por lote; a competência da folha vem preenchida com o mês do lote. Mesmo contrato na mesma competência é bloqueado, salvo confirmação de planilha complementar. Upload aceita .csv. Migration 014 (agent_runs.batch_number/contract_number/competence, agent_batch_counters, next_batch_number).
 - Agente Unimed: filtros e paginação na Tabela Analítica (busca por nome, chapa ou CPF; status; situação no RM) e nas prévias de Histórico e Envelope (busca por chapa/coligada; evento), com totais do resultado filtrado e 25/50/100 linhas por página. Widget compartilhado table-pagination.
@@ -74,6 +75,7 @@ versionamento semântico: cada entrada é identificada por data e commit.
 - O repositório ficou **privado** por algumas horas (Italo) e voltou a **público**. Enquanto privado, a Vercel (time Hobby) bloqueou o deploy de commits cujo autor não é o dono do time ("GitHub user not found"); em repositório público a colaboração é gratuita. Armadilha e saídas registradas no `CONTEXTO_PROJETO.md`.
 
 ### Alterado
+- Auditoria no RM uma vez por pessoa (chapa + nome) em vez de uma vez por linha da fatura, com no máximo 6 consultas simultâneas, atualização agrupada com erro conferido e status do lote recalculado só no fim: no CSV de homologação do SEBRAE, 278 consultas em vez de 3.413 e cerca de 44 segundos. Resultado idêntico (a consulta só usa chapa e nome).
 - `ROADMAP.md`: Sprint 1 reescrita com as decisões e entregas reais; Sprint 3 e Governança atualizadas.
 
 ---
@@ -81,8 +83,6 @@ versionamento semântico: cada entrada é identificada por data e commit.
 ## 2026-11-28 — `7948160` — Webhook do Asaas e reconciliação automática
 
 ### Adicionado
-- Diálogo de confirmação do sistema (components/confirm-dialog.tsx, useConfirm): substitui o confirm do navegador ("localhost diz") em todas as 12 perguntas (Excluir Carga, Reverter Envelope, planilha complementar, Equipe e painel admin), com botões Sim/Não centralizados, tons por gravidade, foco seguro no "Não" em ações destrutivas, Esc e clique fora como "Não".
-- Lotes de importação no agente Unimed: cada upload vira um lote ("Contrato X · Lote N · Novembro/26"), com número sequencial por empresa (nunca reaproveitado) e competência informada no upload (sugerida pelo nome do arquivo). Seleção, visualização, auditoria, envio ao RM, reversão e exclusão passam a ser por lote; a competência da folha vem preenchida com o mês do lote. Mesmo contrato na mesma competência é bloqueado, salvo confirmação de planilha complementar. Upload aceita .csv. Migration 014 (agent_runs.batch_number/contract_number/competence, agent_batch_counters, next_batch_number).
 - **Webhook** `POST /api/webhooks/billing`: autenticação pelo header `asaas-access-token` (tempo constante),
   idempotência pelo id do evento em `billing_events`, eventos de assinaturas de terceiros ignorados sem gravar
   (a conta Asaas é compartilhada com outro produto) e resposta 200 mesmo se o processamento falhar, para não
@@ -115,8 +115,6 @@ versionamento semântico: cada entrada é identificada por data e commit.
   acesso ao módulo (HTTP 402). Antes, um `viewer` conseguia chamar a API diretamente.
 
 ### Adicionado
-- Diálogo de confirmação do sistema (components/confirm-dialog.tsx, useConfirm): substitui o confirm do navegador ("localhost diz") em todas as 12 perguntas (Excluir Carga, Reverter Envelope, planilha complementar, Equipe e painel admin), com botões Sim/Não centralizados, tons por gravidade, foco seguro no "Não" em ações destrutivas, Esc e clique fora como "Não".
-- Lotes de importação no agente Unimed: cada upload vira um lote ("Contrato X · Lote N · Novembro/26"), com número sequencial por empresa (nunca reaproveitado) e competência informada no upload (sugerida pelo nome do arquivo). Seleção, visualização, auditoria, envio ao RM, reversão e exclusão passam a ser por lote; a competência da folha vem preenchida com o mês do lote. Mesmo contrato na mesma competência é bloqueado, salvo confirmação de planilha complementar. Upload aceita .csv. Migration 014 (agent_runs.batch_number/contract_number/competence, agent_batch_counters, next_batch_number).
 - **Menu agrupado por módulo** (`modules/navigation/module-registry.ts`); grupo recolhível "Coparticipação".
 - **Acesso por módulo** (`modules/billing/module-access.ts`, `lib/subscription-guard.ts`): estados
   `free_available`, `free_in_progress`, `free_consumed`, `subscribed`, `past_due_grace`, `blocked`.
