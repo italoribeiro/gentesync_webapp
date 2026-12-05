@@ -64,7 +64,9 @@
 - [ ] **Banco de desenvolvimento** separado (aguarda a senha do banco de produção)
 - [ ] **Revisão de papéis e permissões** com o Italo (ex.: operador excluir carga)
 - [x] **Agente Unimed - processamento (03/12/2026):** lotes de importação (competência, planilha complementar, numeração por empresa), eventos da folha só da Conexão RM, faturas grandes (leitura paginada), CPF sem zero à esquerda, filtros e paginação, diálogo de confirmação, xlsx 0.20.3
-- [ ] **Testes automatizados** (Vitest + Testing Library + jsdom) e migração dos testes de `%TEMP%` para o projeto
+- [x] **Testes automatizados - Etapa 1** (04/12/2026): Vitest + Testing Library + jsdom, 58 testes de regras e telas, `npm test` no Build Gate
+- [x] **Testes automatizados - Etapa 2** (04/12/2026): rotas do agente e da cobrança com banco em memória e RM/Asaas simulados (81 testes no total)
+- [-] ~~GitHub Actions~~: o usuário preferiu não usar
 - [ ] Confirmar com o Italo: competência do lote = mês da fatura
 - [ ] ~~Fase 5 (escopo original)~~: administradores com MFA, parâmetros, planos e preços (valem para as assinaturas atuais no próximo ciclo), clientes, controle do Asaas, entrar no cliente (acesso de suporte temporário, com registro), descontos por cliente e cortesia
 - [x] **Fase 4 — upgrade (diferença proporcional) e downgrade (próximo ciclo)**

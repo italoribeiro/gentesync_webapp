@@ -18,6 +18,7 @@ versionamento semântico: cada entrada é identificada por data e commit.
 ## [Não publicado]
 
 ### Segurança
+- Dependências de desenvolvimento atualizadas por `npm audit fix` (cross-spawn 7.1.2, minimatch 11.0.10): vulnerabilidades que afetavam o Windows; não entram no site.
 - Biblioteca de leitura de planilhas (SheetJS/xlsx) atualizada de 0.18.5 para 0.20.3, guardada em vendor/ (o npm não recebe mais versões). Corrige CVE-2023-30533 (prototype pollution) e CVE-2024-22363 (ReDoS) ao ler arquivos enviados; npm audit sem vulnerabilidades; leitura das planilhas idêntica à versão anterior.
 - Staging Unimed gravado só pelo servidor: as rotas do agente (upload, auditoria, sincronização de histórico e envelope, reversão e estorno) gravam com a service_role depois de conferir permissão, acesso e limite de vidas; a migration 013 tira do usuário a escrita direta (antes um proprietário, administrador ou operador podia, pela API pública do Supabase, mudar linhas "Fora do plano" para "Importado").
 - Migration 012: RLS por papel. unimed_staging só aceita gravação de owner/admin/operator (antes qualquer membro, inclusive visualizador); rm_connections só de owner/admin (um operador ou visualizador podia trocar o host do RM e receber a senha enviada pelo servidor); removida a política duplicada que ignorava o prazo do modo suporte.
@@ -32,6 +33,8 @@ versionamento semântico: cada entrada é identificada por data e commit.
 - Assinatura reativada: a mensalidade já gerada do próximo ciclo não era reconhecida (chargesForNextCycle exigia um pagamento confirmado na mesma assinatura do Asaas), então upgrade, reajuste de preço, desconto "a partir do próximo ciclo" e campanha para clientes atuais não chegavam a ela. Agora vale o fim do período pago.
 
 ### Adicionado
+- Testes automatizados (Etapa 2): rotas da API com banco em memória (mesmo limite de 1.000 linhas do Supabase) e TOTVS RM/Asaas simulados: upload por lote, staging e Excluir Carga, auditoria por pessoa, envio do histórico com mais de 1.000 linhas, webhook do Asaas (token, idempotência) e troca de plano. Total de 81 testes.
+- Testes automatizados (Etapa 1): Vitest + Testing Library + jsdom, `npm test` e `npm run test:watch`, 58 testes em tests/ (regras de cobrança e do agente Unimed, e telas como diálogo de confirmação, upload com competência, painel de conciliação, tabelas e card do plano). Passa a fazer parte da checagem antes de cada push.
 - Painel de conciliação do lote no agente Unimed: Base do lote, Agrupado Histórico RM, Agrupado Envelope (folha) e a situação (Aguardando auditoria, Conciliado, Diferença explicada ou Divergência), com a diferença explicada por linhas não auditadas, demitidos, não localizados no RM e fora do plano. Usa a mesma consolidação das prévias e do envio ao RM.
 - Diálogo de confirmação do sistema (components/confirm-dialog.tsx, useConfirm): substitui o confirm do navegador ("localhost diz") em todas as 12 perguntas (Excluir Carga, Reverter Envelope, planilha complementar, Equipe e painel admin), com botões Sim/Não centralizados, tons por gravidade, foco seguro no "Não" em ações destrutivas, Esc e clique fora como "Não".
 - Lotes de importação no agente Unimed: cada upload vira um lote ("Contrato X · Lote N · Novembro/26"), com número sequencial por empresa (nunca reaproveitado) e competência informada no upload (sugerida pelo nome do arquivo). Seleção, visualização, auditoria, envio ao RM, reversão e exclusão passam a ser por lote; a competência da folha vem preenchida com o mês do lote. Mesmo contrato na mesma competência é bloqueado, salvo confirmação de planilha complementar. Upload aceita .csv. Migration 014 (agent_runs.batch_number/contract_number/competence, agent_batch_counters, next_batch_number).
@@ -83,6 +86,8 @@ versionamento semântico: cada entrada é identificada por data e commit.
 ## 2026-11-28 — `7948160` — Webhook do Asaas e reconciliação automática
 
 ### Adicionado
+- Testes automatizados (Etapa 2): rotas da API com banco em memória (mesmo limite de 1.000 linhas do Supabase) e TOTVS RM/Asaas simulados: upload por lote, staging e Excluir Carga, auditoria por pessoa, envio do histórico com mais de 1.000 linhas, webhook do Asaas (token, idempotência) e troca de plano. Total de 81 testes.
+- Testes automatizados (Etapa 1): Vitest + Testing Library + jsdom, `npm test` e `npm run test:watch`, 58 testes em tests/ (regras de cobrança e do agente Unimed, e telas como diálogo de confirmação, upload com competência, painel de conciliação, tabelas e card do plano). Passa a fazer parte da checagem antes de cada push.
 - **Webhook** `POST /api/webhooks/billing`: autenticação pelo header `asaas-access-token` (tempo constante),
   idempotência pelo id do evento em `billing_events`, eventos de assinaturas de terceiros ignorados sem gravar
   (a conta Asaas é compartilhada com outro produto) e resposta 200 mesmo se o processamento falhar, para não
@@ -115,6 +120,8 @@ versionamento semântico: cada entrada é identificada por data e commit.
   acesso ao módulo (HTTP 402). Antes, um `viewer` conseguia chamar a API diretamente.
 
 ### Adicionado
+- Testes automatizados (Etapa 2): rotas da API com banco em memória (mesmo limite de 1.000 linhas do Supabase) e TOTVS RM/Asaas simulados: upload por lote, staging e Excluir Carga, auditoria por pessoa, envio do histórico com mais de 1.000 linhas, webhook do Asaas (token, idempotência) e troca de plano. Total de 81 testes.
+- Testes automatizados (Etapa 1): Vitest + Testing Library + jsdom, `npm test` e `npm run test:watch`, 58 testes em tests/ (regras de cobrança e do agente Unimed, e telas como diálogo de confirmação, upload com competência, painel de conciliação, tabelas e card do plano). Passa a fazer parte da checagem antes de cada push.
 - **Menu agrupado por módulo** (`modules/navigation/module-registry.ts`); grupo recolhível "Coparticipação".
 - **Acesso por módulo** (`modules/billing/module-access.ts`, `lib/subscription-guard.ts`): estados
   `free_available`, `free_in_progress`, `free_consumed`, `subscribed`, `past_due_grace`, `blocked`.

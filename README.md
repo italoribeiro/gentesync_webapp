@@ -109,7 +109,9 @@ scripts/                            # apply-migration, grant-platform-admin, reg
 | `CRON_SECRET` | Proteção da rotina diária `/api/cron/billing-sync` |
 | `SUPABASE_ACCESS_TOKEN` | Opcional: só para aplicar migrations (Management API) |
 
-3. `npm run dev` (http://localhost:3000). Antes de publicar: `npm run lint` e `npm run build`.
+3. `npm run dev` (http://localhost:3000). Antes de publicar: `npm run lint`, `npm test` e `npm run build`.
+
+**Testes:** `npm test` roda os testes automatizados de `tests/` (Vitest + Testing Library + jsdom), sem acessar banco, Asaas ou RM; `npm run test:watch` roda a cada alteração.
 
 ---
 

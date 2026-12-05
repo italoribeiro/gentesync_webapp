@@ -871,6 +871,35 @@ caracteres sem espaços e sem sequências simples.
 
 ---
 
+## 13.1 Testes automatizados (Etapas 1 e 2, 04/12/2026)
+- **Como rodar:** `npm test` (uma vez) ou `npm run test:watch`. **Faz parte do Build Gate:** `npm test` e `npm run build` antes
+  de cada push. Ferramentas (só desenvolvimento): Vitest 4 (o 5 exige `@types/node` 22+; o projeto usa 20), jsdom,
+  @testing-library/react e @testing-library/dom, `@vitejs/plugin-react`. Configuração em `vitest.config.mts` (jsdom, `@/` pelo
+  tsconfig nativo do Vite, fuso de São Paulo), preparação em `tests/setup.ts`.
+- **Onde ficam:** `tests/modules/*.test.ts` (regras puras, com `// @vitest-environment node` no topo, porque a biblioteca de
+  planilhas se comporta como navegador no jsdom) e `tests/components/*.test.tsx` (telas com clique e digitação). Nada acessa
+  banco, Asaas ou RM; planilhas de teste são geradas no próprio teste com CPFs fictícios válidos.
+- **Cobertura atual (58 testes):** preço/descontos/cortesia, troca de plano e diferença proporcional, acesso ao módulo,
+  próximo ciclo (bug da reativação), card "Seu plano"; parser (CPF sem zero, rejeições), limite de vidas, status do lote,
+  lotes/competência, eventos da folha, auditoria por pessoa e concorrência, consolidação/prévias, conciliação, filtros e
+  paginação; diálogo de confirmação, botão de pânico, upload com competência, painel de conciliação, tabelas, card do plano.
+  Validado reintroduzindo dois bugs antigos (os testes falham).
+- **Etapa 2 (rotas da API, `tests/routes/`, 23 testes):** banco simulado por `tests/helpers/fake-supabase.ts` (tabelas em
+  memória, mesmo encadeamento do supabase-js, **limite de 1.000 linhas por consulta como o PostgREST**, índices únicos que
+  devolvem 23505, `calls` com o que foi lido/gravado; recurso não implementado lança erro). Simulados só as bordas: sessão
+  (`getActiveOrgContext`), banco (`createAdminClient`), RM (`lib/rm/*`) e Asaas (`lib/billing/asaas/*`, `pricing-sync`).
+  Guarda de permissão/acesso, parser, paginação, agrupamento e consolidação rodam de verdade. Cobre: upload por lote
+  (competência obrigatória, bloqueio e complemento, numeração, 403 do visualizador); staging com 1.500 linhas e Excluir Carga
+  (só o lote, só quem pode, outra empresa intacta); auditoria uma vez por pessoa, rodadas, falha do RM, 422 sem eventos, 404
+  sem lote, 403; histórico consolidando 1.200 linhas de uma pessoa num lançamento e disjuntor; webhook (token, eventos de
+  terceiros, pagamento estende o período, idempotência, cancelamento); troca de plano (upgrade com diferença, empresa sem
+  plano, manual sem cobrança). Validado reintroduzindo 6 bugs antigos (todos pegos). **Total: 81 testes, ~6 s.**
+- **GitHub Actions:** o usuário preferiu não usar (04/12/2026); os testes rodam no Build Gate local.
+- **npm da máquina do usuário (10.5.2)** tem um bug ao resolver dependências de pares ("Cannot read properties of null (reading
+  'edgesOut')"): instalar pacotes com `npx -y npm@11 install ...`. `npm ci` funciona normalmente.
+- **Ainda manuais** (precisam do banco ou do RM reais, ficam em `%TEMP%` até o banco de dev): políticas RLS por papel (só o
+  Postgres as aplica), chamadas reais ao RM e ao Asaas sandbox.
+
 ## 14. Armadilhas conhecidas (ambiente e ferramentas)
 
 **Windows / PowerShell 5.1**
@@ -985,9 +1014,7 @@ caracteres sem espaços e sem sequências simples.
 - Efeito de **estorno/chargeback** no acesso (hoje só o razão é atualizado).
 - Prazo de carência definitivo (hoje 5 dias, provisório) e frequência do cron (depende do plano da Vercel).
 - Migrar para o **Asaas de produção** e emitir **NFS-e**.
-- **Testes automatizados (próxima etapa própria, pedida pelo usuário em 03/12/2026):** Vitest + @testing-library/react +
-  jsdom como devDependencies e `npm test` no Build Gate; migrar para o projeto os testes que hoje ficam em `%TEMP%`
-  (regras puras, renderização, interação de componentes como o `confirm-dialog`, ponta a ponta das rotas).
+- **Testes automatizados:** Etapas 1 e 2 **feitas em 04/12/2026** (seção 13.1). GitHub Actions: o usuário não quer.
 - Criar um **banco de desenvolvimento** separado antes de entrar em produção real.
 - Revogar o `SUPABASE_ACCESS_TOKEN` de escrita quando as migrations terminarem.
 - Eventual conta Asaas própria do GenteSync (hoje compartilhada com o produto do Italo).
@@ -1050,6 +1077,12 @@ Documentação do legado: `C:\git_gentesync\gentesync\CONTEXTO_PROJETO.md` (WAR 
 ---
 
 ## 19. Changelog do contexto
+
+- **2026-12-04 (testes, Etapa 2)** - Rotas do agente e da cobrança testadas com Supabase falso em memória e RM/Asaas
+  simulados (23 testes; total 81). Sem commit.
+
+- **2026-12-04 (testes automatizados, Etapa 1)** - Vitest + Testing Library + jsdom; 58 testes em `tests/`; `npm test` no Build
+  Gate; `npm audit fix` nas dependências de desenvolvimento (cross-spawn, minimatch). Sem commit.
 
 - **2026-12-03 (auditoria mais rápida)** - Uma consulta ao RM por pessoa em vez de por linha (278 x 3.413 no SEBRAE; 44 s).
   Sem commit.
